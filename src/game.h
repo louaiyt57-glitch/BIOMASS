@@ -4,6 +4,9 @@
 #include <vector>
 #include <cmath>
 #include <cstdint>
+#include <string>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
@@ -49,6 +52,63 @@ struct Input {
 enum Kind { HUMAN, SOLDIER, HEAVY, DRONE, SPIDER, EXPERIMENT, MUTANT, EYE, CONTAIN, ELITE, BARREL, KIND_COUNT };
 constexpr Kind GUARD = SOLDIER;
 enum BState { B_IDLE, B_FLEE, B_HELD, B_THROWN, B_DEAD };
+
+// أحداث صوتية: يملؤها منطق اللعبة، ويستهلكها مشغل الصوت في الواجهة
+enum Sfx { SFX_JUMP, SFX_THROW, SFX_HIT, SFX_HURT, SFX_EXPLODE, SFX_EAT,
+           SFX_LEVELUP, SFX_BOSS_DOWN, SFX_DEATH, SFX_WIN, SFX_SHOOT, SFX_LAND, SFX_COUNT };
+static const char* const SFX_FILE[SFX_COUNT] = {
+    "jump.wav", "throw.wav", "hit.wav", "hurt.wav", "explode.wav", "eat.wav",
+    "levelup.wav", "bossdown.wav", "death.wav", "win.wav", "shoot.wav", "land.wav"};
+
+// التقدم المحفوظ بين الجولات: أفضل النتائج فقط، لا حالة الجولة
+struct SaveData {
+    int version = 1;
+    int bestLevel = 1, bestEaten = 0, bestBosses = 0, bestFloor = 0;
+    int runs = 0, wins = 0, deaths = 0;
+    double bestTime = 0;   // أسرع هروب من المختبر (ثوان)
+
+    std::string toString() const {
+        char b[256];
+        std::snprintf(b, sizeof b,
+                      "version=%d\nbestLevel=%d\nbestEaten=%d\nbestBosses=%d\nbestFloor=%d\nruns=%d\nwins=%d\ndeaths=%d\nbestTime=%.2f\n",
+                      version, bestLevel, bestEaten, bestBosses, bestFloor, runs, wins, deaths, bestTime);
+        return std::string(b);
+    }
+    // تسامح كامل مع ملف تالف: يتجاهل السطور غير المفهومة ويقص القيم
+    bool parse(const std::string& src) {
+        SaveData d;
+        size_t i = 0;
+        while (i < src.size()) {
+            size_t e = src.find('\n', i); if (e == std::string::npos) e = src.size();
+            std::string line = src.substr(i, e - i); i = e + 1;
+            size_t eq = line.find('='); if (eq == std::string::npos) continue;
+            std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+            int n = (int)std::strtol(v.c_str(), nullptr, 10);
+            if (k == "version") d.version = n;
+            else if (k == "bestLevel") d.bestLevel = n;
+            else if (k == "bestEaten") d.bestEaten = n;
+            else if (k == "bestBosses") d.bestBosses = n;
+            else if (k == "bestFloor") d.bestFloor = n;
+            else if (k == "runs") d.runs = n;
+            else if (k == "wins") d.wins = n;
+            else if (k == "deaths") d.deaths = n;
+            else if (k == "bestTime") d.bestTime = std::atof(v.c_str());
+        }
+        d.version = 1;
+        d.bestLevel = d.bestLevel < 1 ? 1 : (d.bestLevel > 10 ? 10 : d.bestLevel);
+        d.bestBosses = d.bestBosses < 0 ? 0 : (d.bestBosses > 3 ? 3 : d.bestBosses);
+        d.bestFloor = d.bestFloor < 0 ? 0 : (d.bestFloor > 3 ? 3 : d.bestFloor);
+        if (d.bestEaten < 0) d.bestEaten = 0;
+        if (!(d.bestTime >= 0) || d.bestTime > 86400.0) d.bestTime = 0;
+        if (d.runs < 0) d.runs = 0;
+        if (d.wins < 0) d.wins = 0;
+        if (d.deaths < 0) d.deaths = 0;
+        if (d.wins > d.runs) d.wins = d.runs;
+        if (d.deaths > d.runs) d.deaths = d.runs;
+        *this = d;
+        return true;
+    }
+};
 
 struct KindInfo { float r, hp, rest, armor; bool flying, boss; int edible; float sight, melee; };
 static const KindInfo KI[KIND_COUNT] = {
@@ -127,6 +187,19 @@ struct World {
     float shake = 0, time = 0;
     std::string msg; float msgT = 0;
     Rng rng;
+    // صوت: طابور أحداث يستهلكه مشغل الواجهة (المنطق لا يعتمد على raylib)
+    std::vector<uint8_t> sfxq;
+    void emit(Sfx s) { if (sfxq.size() < 64) sfxq.push_back((uint8_t)s); }
+    int shotsFired = 0;   // عدّاد فعلي للرصاصات (إحصاء/اختبارات)
+    // تقدم محفوظ + علم بأن الجولة الحالية سُجلت
+    SaveData save; bool saveDirty = false, runRecorded = false;
+    bool saveDirtyNow() { bool d = saveDirty; saveDirty = false; return d; }
+    int floorAt(float y) const {
+        int f = 0;
+        for (int i = 1; i < 4; i++) if (y > FR[i - 1] * (float)TILE) f = i;
+        return f;
+    }
+    int currentFloor() const { return floorAt(pos.y); }
 
     // ---------- خريطة ----------
     bool solidAt(int tx, int ty) const {
@@ -197,11 +270,11 @@ struct World {
         for (int x : {120, 100, 80, 60, 40, 24}) sp(HUMAN, x, 1);
         for (int x : {135, 110, 90, 65, 45}) sp(SOLDIER, x, 1);
         for (int x : {100, 70, 40}) sp(SPIDER, x, 1);
-        for (int x : {115, 60}) fly(EYE, x, 1, 80);
+        for (int x : {115, 60}) sp(HEAVY, x, 1);
         for (int x : {128, 86, 52, 30}) sp(BARREL, x, 1);
         // ===== الطابق 3: زعيم متحوّر =====
         for (int x : {30, 55, 80, 105}) sp(EXPERIMENT, x, 2);
-        for (int x : {65, 100, 130}) sp(HEAVY, x, 2);
+        for (int x : {65, 100, 130}) fly(EYE, x, 2, 80);
         sp(MUTANT, 118, 2);
         for (int x : {40, 75, 95}) sp(HUMAN, x, 2);
         for (int x : {60, 125}) fly(DRONE, x, 2, 80);
@@ -219,6 +292,7 @@ struct World {
         R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
         cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
+        sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
         for (auto& tt : t) {
             tt.pinned = false; tt.cd = 0; tt.seg = 0;
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
@@ -306,6 +380,7 @@ struct World {
     void explode(V2 c, float radius, float power, float dmg) {
         burst(c, 40, 160, 1, 0.6f); burst(c, 18, 60, 2, 1.2f);
         shake = std::max(shake, 9.f);
+        emit(SFX_EXPLODE);
         int x0 = (int)((c.x - radius) / TILE), x1 = (int)((c.x + radius) / TILE);
         int y0 = (int)((c.y - radius) / TILE), y1 = (int)((c.y + radius) / TILE);
         for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
@@ -337,7 +412,7 @@ struct World {
         if (b.kind == BARREL) { b.alive = false; explode(b.pos, 62, 340, 38); return; }
         if (b.st != B_DEAD) {
             b.st = B_DEAD; burst(b.pos, info(b.kind).boss ? 40 : 10, info(b.kind).boss ? 140 : 90, 0, 0.8f);
-            if (info(b.kind).boss) { bossesDown++; shake = 12; { msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Eat it for huge power"; msgT = 3.f; } }
+            if (info(b.kind).boss) { bossesDown++; emit(SFX_BOSS_DOWN); shake = 12; { msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Eat it for huge power"; msgT = 3.f; } }
         }
         if (&b == (held >= 0 && held < (int)bodies.size() ? &bodies[held] : nullptr)) held = -1;
     }
@@ -387,6 +462,7 @@ struct World {
 
     void setLevel(int lv) {
         level = lv;
+        emit(SFX_LEVELUP);
         reach = 64 + (lv - 1) * 5; maxHp += 25; hp = maxHp; R = 11 + (lv - 1) * 0.7f;
         levelFlash = 1.5f;
         int want = lv >= 10 ? 6 : (lv >= 5 ? 5 : 4);
@@ -414,8 +490,23 @@ struct World {
         if (state != 0) { stepWorld(dt, V2()); return; }
         stepPlayer(dt, in);
         stepWorld(dt, V2());
-        if (hp <= 0) { state = 1; showMsg("SPECIMEN LOST - tap to retry", 99); burst(pos, 30, 160, 0, 1.f); }
-        if (pos.x < EXIT_X && pos.y > (FR[3] - 6) * (float)TILE) { state = 2; showMsg("YOU ESCAPED THE LAB!", 99); }
+        if (hp <= 0) { state = 1; emit(SFX_DEATH); endRun(false); showMsg("SPECIMEN LOST - tap to retry", 99); burst(pos, 30, 160, 0, 1.f); }
+        if (pos.x < EXIT_X && pos.y > (FR[3] - 6) * (float)TILE) { state = 2; emit(SFX_WIN); endRun(true); showMsg("YOU ESCAPED THE LAB!", 99); }
+    }
+    // تسجيل نتيجة الجولة مرة واحدة في التقدم المحفوظ
+    void endRun(bool won) {
+        if (runRecorded) return;
+        runRecorded = true;
+        if (level > save.bestLevel) save.bestLevel = level;
+        if (eaten > save.bestEaten) save.bestEaten = eaten;
+        if (bossesDown > save.bestBosses) save.bestBosses = bossesDown;
+        int fl = currentFloor(); if (fl > save.bestFloor) save.bestFloor = fl;
+        save.runs++;
+        if (won) {
+            save.wins++;
+            if (save.bestTime <= 0 || time < save.bestTime) save.bestTime = time;
+        } else save.deaths++;
+        saveDirty = true;
     }
 
     void stepPlayer(float dt, const Input& in) {
@@ -533,6 +624,7 @@ struct World {
             vel.y = -250.f - 10.f * level; vel.x += ax * 40.f; noPin = 0.18f;
             for (auto& tt : t) tt.pinned = false;
             burst(pos + V2(0, R), 6, 50, 2, 0.5f);
+            emit(SFX_JUMP);
         }
         // --- حمل/رمي ---
         if (in.grab) {
@@ -559,6 +651,7 @@ struct World {
                 { float sp = len(b.vel), mxs = power() * 1.5f; if (sp > mxs) b.vel *= mxs / sp; }
                 b.st = B_THROWN; b.angVel = rng.r(-14, 14) * (facing);
                 held = -1; heldArm = -1; throwLock = 0.3f; shake = std::max(shake, 2.5f);
+                emit(SFX_THROW);
             }
         }
         // --- أكل ---
@@ -568,7 +661,7 @@ struct World {
             if (w <= 0) { if (msgT <= 0) showMsg("Machines can't be eaten - throw it!", 1.2f); }
             else {
                 bool bossEat = info(b.kind).boss;
-                b.alive = false; burst(b.pos, bossEat ? 40 : 18, 110, 0, 0.9f);
+                b.alive = false; burst(b.pos, bossEat ? 40 : 18, 110, 0, 0.9f); emit(SFX_EAT);
                 held = -1; heldArm = -1; eaten += w; hp = std::min(maxHp, hp + 28.f * w); throwLock = 0.2f;
                 static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
                 int lv0 = level;
@@ -608,7 +701,7 @@ struct World {
                 if (b.alive && !boss && b.st != B_DEAD) { b.st = B_THROWN; b.angVel = rng.r(-9, 9); }
                 burst(b.pos, 6, 100, 0, 0.45f); hit = true;
             }
-            if (hit) shake = std::max(shake, 4.f);
+            if (hit) { shake = std::max(shake, 4.f); emit(SFX_HIT); }
         }
         if (in.ab3 && has(3) && cdRage <= 0) { cdRage = maxRage; rageT = rageDur; showMsg("RAGE!", 1.0f); }
 
@@ -616,13 +709,15 @@ struct World {
         V2 n; bool gr = false;
         float prevVy = vel.y;
         float imp = moveCircle(pos, vel, R, 0.05f, dt, &n, &gr);
-        if (gr && !onGround && airTime > 0.12f) landSquash = clampf(prevVy / 300.f, 0.2f, 1.f);
+        if (gr && !onGround && airTime > 0.12f) {
+            landSquash = clampf(prevVy / 300.f, 0.2f, 1.f);
+            if (prevVy > 220.f) emit(SFX_LAND);
+        }
         airTime = gr ? 0.f : airTime + dt;
         onGround = gr;
         if (landSquash > 0) landSquash = std::max(0.f, landSquash - dt * 4.f);
         stepPhase += std::fabs(vel.x) * dt * 0.08f;
-        if (imp > 330) { hp -= (imp - 330) * 0.05f; hurt = 0.2f; }
-        if (std::fabs(vel.x) > 8 && onGround) {}   // مكان لاحق للأصوات
+        if (imp > 330) { hp -= (imp - 330) * 0.05f; hurt = 0.2f; emit(SFX_HURT); }
     }
     V2 rootPos() const { return pos + V2(-facing * R * 0.3f, -R * 0.45f); }
     int form() const { return level >= 10 ? 2 : (level >= 5 ? 1 : 0); }
@@ -687,6 +782,8 @@ struct World {
     void shoot(Body& b, V2 dir, float speed, float dmg, float spread = 0.f) {
         float a = std::atan2(dir.y, dir.x) + spread;
         bullets.push_back({b.pos + V2(std::cos(a), std::sin(a)) * (b.r + 2.f), V2(std::cos(a), std::sin(a)) * speed, 3.f, dmg});
+        shotsFired++;
+        emit(SFX_SHOOT);
     }
     float mobility(const Body& b) const {
         int n = ((b.lost & P_LEG_B) ? 1 : 0) + ((b.lost & P_LEG_F) ? 1 : 0);
@@ -801,7 +898,7 @@ struct World {
                 if (b.shots > 0 && b.t2 <= 0) { shoot(b, norm(d), 230.f, 7.f, rng.r(-.07f, .07f)); b.shots--; b.t2 = 0.14f; }
                 if (b.t1 <= 0 && dist < 72) {                      // ضربة أرضية
                     b.t1 = 2.8f; shake = std::max(shake, 9.f); burst(b.pos + V2(0, b.r), 24, 140, 1, 0.5f);
-                    if (onGround && dist < 90) { vel.y = -230.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 160.f; hp -= 12.f; hurt = 0.3f; }
+                    if (onGround && dist < 90) { vel.y = -230.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 160.f; hp -= 12.f; hurt = 0.3f; emit(SFX_HURT); }
                 }
             } else wanderWant(b, dt, 12.f, want);
             walkStep(b, want, dt);
@@ -924,7 +1021,7 @@ struct World {
             bl.p += bl.v * dt; bl.life -= dt;
             bool rm = bl.life <= 0 || solidPx(bl.p);
             if (!rm && state == 0 && len(bl.p - pos) < R + 2) {
-                hp -= bl.dmg * (rageT > 0 ? 0.5f : 1.f); hurt = 0.2f; rm = true; burst(bl.p, 5, 70, 0, 0.4f);
+                hp -= bl.dmg * (rageT > 0 ? 0.5f : 1.f); hurt = 0.2f; rm = true; burst(bl.p, 5, 70, 0, 0.4f); emit(SFX_HURT);
             }
             if (rm) { if (solidPx(bl.p)) burst(bl.p, 3, 50, 1, 0.25f); bullets[i] = bullets.back(); bullets.pop_back(); }
             else i++;

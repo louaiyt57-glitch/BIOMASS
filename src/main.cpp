@@ -1,30 +1,27 @@
 // BIOMASS - واجهة الرسم واللمس (raylib). الرسم بدقة 480x270 ثم تكبير بكسلي.
 #include "raylib.h"
 #include "game.h"
+#include "ui.h"
 #include "sprites.h"
 #include "sprites_enemies.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
 #include <vector>
+#if defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 
 using namespace bm;
+using bm::Btn; using bm::JOY; using bm::B_JUMP; using bm::B_GRAB; using bm::B_EAT;
+using bm::B_AB; using bm::B_GEAR; using bm::B_ATK;
 
 static const int VW = 480, VH = 270;
 static inline Color C(int r, int g, int b, int a = 255) { return Color{(unsigned char)r, (unsigned char)g, (unsigned char)b, (unsigned char)a}; }
 static inline Vector2 P(V2 v, float ox, float oy) { return Vector2{std::floor(v.x - ox + 0.5f), std::floor(v.y - oy + 0.5f)}; }
 static inline V2 rot(V2 p, float a) { float c = std::cos(a), s = std::sin(a); return V2(p.x * c - p.y * s, p.x * s + p.y * c); }
 
-struct Btn { float x, y, r; };
-static const Btn JOY = {52, 222, 34};
-static const Btn B_JUMP = {438, 230, 26}, B_GRAB = {380, 244, 19}, B_EAT = {426, 178, 17};
-static const Btn B_AB[3] = {{392, 192, 14}, {362, 208, 14}, {334, 226, 14}};
-static const Btn B_GEAR = {455, 22, 14};
-static const Btn B_ATK = {459, 190, 15};
-
-static bool inBtn(const Btn& b, Vector2 p, float pad = 8) {
-    float dx = p.x - b.x, dy = p.y - b.y; return dx * dx + dy * dy <= (b.r + pad) * (b.r + pad);
-}
+static inline bool inBtn(const Btn& b, Vector2 p, float pad = 8) { return bm::inBtn(b, p.x, p.y, pad); }
 
 static World W;
 static float camX = 0, camY = 0; static bool demoLock = false;
@@ -33,9 +30,156 @@ static void snapCam() {
     camY = clampf(W.pos.y - 270.f * 0.55f, 0, MAPH * TILE - 270.f);
 }
 
+// ------------------------------------------------------------ صوت
+// الأصوات مؤثرات مولّدة محليًا في assets/audio؛ إن غاب الجهاز أو الملفات تُستهلك الأحداث بصمت.
+static Sound gSfx[SFX_COUNT]; static bool gAudio = false;
+static void loadAudio() {
+    if (!IsAudioDeviceReady()) {
+        gAudio = false;
+        TraceLog(LOG_WARNING, "BIOMASS audio: device not ready, playing silent");
+        return;
+    }
+    static const char* roots[3] = {"assets/audio/", "../assets/audio/", "../../assets/audio/"};
+    int ok = 0;
+    for (int i = 0; i < SFX_COUNT; i++) {
+        for (int r = 0; r < 3 && !IsSoundValid(gSfx[i]); r++) {
+            const char* path = TextFormat("%s%s", roots[r], SFX_FILE[i]);
+            if (!FileExists(path)) continue;
+            gSfx[i] = LoadSound(path);
+            if (IsSoundValid(gSfx[i])) { SetSoundVolume(gSfx[i], 0.55f); ok++; }
+            else TraceLog(LOG_WARNING, "BIOMASS audio: failed to load %s", path);
+        }
+    }
+    gAudio = ok > 0;
+    TraceLog(LOG_INFO, "BIOMASS audio: %d/%d sounds loaded", ok, (int)SFX_COUNT);
+}
+static void unloadAudio() {
+    for (int i = 0; i < SFX_COUNT; i++) if (IsSoundValid(gSfx[i])) UnloadSound(gSfx[i]);
+}
+static void playEvents() {
+    bool played[SFX_COUNT] = {false};
+    for (uint8_t s : W.sfxq) {
+        if (s >= SFX_COUNT || played[s]) continue;   // صوت واحد لكل نوع في الإطار
+        played[s] = true;
+        if (gAudio && IsSoundValid(gSfx[s])) PlaySound(gSfx[s]);
+    }
+    W.sfxq.clear();
+}
+
+// ------------------------------------------------------------ حفظ التقدم
+// الكتابة ذرّية: ملف مؤقت + fsync ثم إعادة تسمية فوق الملف القديم، مع نسخة
+// احتياطية .bak، حتى لا يترك انهيار منتصف الكتابة ملف حفظ تالفاً.
+static const char* savePath() { return TextFormat("%s/biomass.sav", GetWorkingDirectory()); }
+static const char* saveTempPath() { return TextFormat("%s/biomass.sav.tmp", GetWorkingDirectory()); }
+static const char* saveBackupPath() { return TextFormat("%s/biomass.sav.bak", GetWorkingDirectory()); }
+
+static bool readWholeFile(const char* path, std::string& out) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    char buf[512]; size_t n; bool ok = true;
+    out.clear();
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) {
+        out.append(buf, n);
+        if (out.size() > 64 * 1024) { ok = false; break; }   // ملف حفظ معقول فقط
+    }
+    if (std::ferror(f)) ok = false;
+    std::fclose(f);
+    return ok && !out.empty();
+}
+
+static bool loadSave(SaveData& d) {
+    std::string s;
+    auto looksValid = [](const std::string& t) { return t.find("version=") != std::string::npos; };
+    if (readWholeFile(savePath(), s) && looksValid(s) && d.parse(s)) return true;
+    if (readWholeFile(saveBackupPath(), s) && looksValid(s) && d.parse(s)) {
+        TraceLog(LOG_WARNING, "BIOMASS save: primary unreadable, restored from backup");
+        return true;
+    }
+    TraceLog(LOG_WARNING, "BIOMASS save: no readable save file, starting fresh");
+    return false;
+}
+
+static bool writeSave(const SaveData& d) {
+    const char* tmp = saveTempPath();
+    FILE* f = std::fopen(tmp, "wb");
+    if (!f) { TraceLog(LOG_WARNING, "BIOMASS save: cannot open %s", tmp); return false; }
+    const std::string s = d.toString();
+    bool ok = std::fwrite(s.data(), 1, s.size(), f) == s.size();
+    ok = std::fflush(f) == 0 && ok;
+#if defined(__unix__) || defined(__APPLE__)
+    if (ok) ok = fsync(fileno(f)) == 0;
+#endif
+    ok = std::fclose(f) == 0 && ok;
+    if (!ok) { std::remove(tmp); TraceLog(LOG_WARNING, "BIOMASS save: write failed"); return false; }
+
+    // احتفظ بالنسخة السابقة، ثم استبدل الملف الأساسي بالنسخة المؤقتة.
+    std::remove(saveBackupPath());
+    std::rename(savePath(), saveBackupPath());
+    if (std::rename(tmp, savePath()) != 0) {
+        TraceLog(LOG_WARNING, "BIOMASS save: rename failed");
+        std::rename(saveBackupPath(), savePath());
+        return false;
+    }
+    return true;
+}
+
 // ------------------------------------------------------------ خلفية
-static void drawBackground(float t) {
-    DrawRectangleGradientV(0, 0, VW, VH, C(30, 11, 18), C(10, 4, 7));
+// لوحات الطوابق الأربع (836x470) مصغّرة للنصف 1:1 مع البكسل: 418x235.
+static const int BG_W = 418, BG_H = 235;
+static const float BG_GROUND = 199.f;          // صف أرضية اللوحة بعد التصغير
+static Texture2D gBg[4]; static bool gBgOk = false;
+
+static void loadBackgrounds() {
+    static const char* names[4] = {"01_top_research_lab.png", "02_reactor_maintenance.png",
+                                   "03_bio_containment.png", "04_boss_containment.png"};
+    static const char* roots[3] = {"assets/backgrounds/", "../assets/backgrounds/", "../../assets/backgrounds/"};
+    int loaded = 0;
+    for (int f = 0; f < 4; f++) {
+        for (int r = 0; r < 3 && gBg[f].id == 0; r++) {
+            const char* path = TextFormat("%s%s", roots[r], names[f]);
+            if (!FileExists(path)) continue;
+            Image im = LoadImage(path);
+            if (im.data == nullptr || im.width <= 0 || im.height <= 0) {
+                TraceLog(LOG_WARNING, "BIOMASS backgrounds: cannot decode %s", path);
+                UnloadImage(im); continue;
+            }
+            // الصورة الأصلية 836x471 تبقى كما هي على القرص؛ هنا تصغير 1:2
+            // بمرشّح الجار الأقرب بدون قصّ لأي صف من الرسم الأصلي.
+            ImageResizeNN(&im, BG_W, BG_H);
+            gBg[f] = LoadTextureFromImage(im);
+            SetTextureFilter(gBg[f], TEXTURE_FILTER_POINT);
+            UnloadImage(im);
+            if (gBg[f].id > 0) {
+                loaded++;
+                TraceLog(LOG_INFO, "BIOMASS backgrounds: floor %d <- %s (%dx%d)", f, path, BG_W, BG_H);
+            }
+        }
+        if (gBg[f].id == 0) TraceLog(LOG_WARNING, "BIOMASS backgrounds: floor %d using procedural art", f);
+    }
+    gBgOk = loaded > 0;
+    TraceLog(LOG_INFO, "BIOMASS backgrounds: %d/4 loaded", loaded);
+}
+
+// لوحة الطابق مرسومة في شريطها العمودي فقط، وأرضيتها منطبقة على صف الأرض
+static void drawBgFloor(int f, float oy) {
+    if (gBg[f].id == 0) return;
+    float floorY = FR[f] * (float)TILE;
+    float bandTop = f == 0 ? 0.f : (FR[f - 1] + 2) * (float)TILE;
+    float panelTop = floorY - BG_GROUND;
+    float visTop = std::max(panelTop, bandTop);
+    float srcY = visTop - panelTop, h = floorY - visTop;
+    if (h <= 1.f || srcY >= BG_H) return;
+    static const Color tint[4] = {C(214, 224, 240), C(255, 233, 216), C(238, 214, 224), C(255, 190, 196)};
+    float off = std::fmod(camX * 0.45f, (float)BG_W);
+    if (off < 0) off += BG_W;
+    for (float x = -off - BG_W; x < VW + BG_W; x += BG_W)
+        DrawTexturePro(gBg[f], Rectangle{0, srcY, (float)BG_W, h},
+                       Rectangle{std::floor(x), std::floor(visTop - oy), (float)BG_W, h},
+                       Vector2{0, 0}, 0, tint[f]);
+}
+
+// خلفية بديلة مرسومة بالكود حين لا توجد ملفات اللوحات
+static void drawProceduralBackdrop(float t) {
     // أنابيب بعيدة
     float po = std::fmod(camX * 0.30f, 96.f);
     for (int k = -1; k < 7; k++) {
@@ -72,6 +216,17 @@ static void drawBackground(float t) {
         DrawTriangle(Vector2{(float)x, 78}, Vector2{(float)x - 12, 104}, Vector2{(float)x + 12, 104}, C(255, 50, 70, blink));
         DrawTriangle(Vector2{(float)x, 85}, Vector2{(float)x - 7, 101}, Vector2{(float)x + 7, 101}, C(60, 8, 16));
         DrawRectangle(x - 1, 88, 2, 8, C(255, 50, 70, blink)); DrawRectangle(x - 1, 98, 2, 2, C(255, 50, 70, blink));
+    }
+}
+
+static void drawBackground(float t) {
+    DrawRectangleGradientV(0, 0, VW, VH, C(14, 6, 10), C(8, 3, 6));
+    if (gBgOk) {
+        for (int f = 0; f < 4; f++) if (gBg[f].id > 0) drawBgFloor(f, camY);
+        if (gBg[0].id == 0 || gBg[1].id == 0 || gBg[2].id == 0 || gBg[3].id == 0) drawProceduralBackdrop(t);
+        DrawRectangle(0, 0, VW, VH, C(12, 5, 9, 46));   // تغميق لقراءة المقدمة
+    } else {
+        drawProceduralBackdrop(t);
     }
 }
 
@@ -395,6 +550,7 @@ static void drawHUD(bool joyOn, Vector2 joyV, const bool* down, float t) {
     std::snprintf(buf, sizeof buf, "EATEN %d", W.eaten); DrawText(buf, 110, 32, 10, C(200, 120, 130));
     if (W.rageT > 0) DrawText("RAGE", 170, 32, 10, C(255, 80, 140));
     std::snprintf(buf, sizeof buf, "BOSS %d/3", W.bossesDown); DrawText(buf, 62, 44, 10, C(255, 190, 80));
+    std::snprintf(buf, sizeof buf, "BEST Lv.%d", W.save.bestLevel); DrawText(buf, 136, 44, 10, C(170, 150, 165));
     // عداد التهام
     DrawCircle(400, 20, 5, C(230, 220, 230)); DrawRectangle(394, 26, 12, 8, C(230, 220, 230));
     std::snprintf(buf, sizeof buf, "%d", W.eaten); DrawText(buf, 414, 15, 14, C(240, 230, 235));
@@ -428,8 +584,16 @@ static void drawHUD(bool joyOn, Vector2 joyV, const bool* down, float t) {
         DrawRectangle(VW / 2 - w / 2 - 6, 56, w + 12, 16, C(0, 0, 0, a / 2)); DrawText(W.msg.c_str(), VW / 2 - w / 2, 59, 10, C(255, 230, 230, a));
     }
     if (W.levelFlash > 0) DrawRectangle(0, 0, VW, VH, C(255, 60, 80, (int)(70 * W.levelFlash / 1.5f)));
-    if (W.state == 1) { DrawRectangle(0, 0, VW, VH, C(80, 0, 10, 120)); DrawText("SPECIMEN LOST", VW / 2 - 70, 110, 20, C(255, 80, 90)); }
-    if (W.state == 2) { DrawRectangle(0, 0, VW, VH, C(0, 60, 30, 120)); DrawText("ESCAPED!", VW / 2 - 50, 110, 20, C(120, 255, 170)); }
+    if (W.state == 1) {
+        DrawRectangle(0, 0, VW, VH, C(80, 0, 10, 120)); DrawText("SPECIMEN LOST", VW / 2 - 70, 110, 20, C(255, 80, 90));
+        std::snprintf(buf, sizeof buf, "BEST Lv.%d  BOSSES %d/3  TAP TO RETRY", W.save.bestLevel, W.save.bestBosses);
+        int w = MeasureText(buf, 10); DrawText(buf, VW / 2 - w / 2, 140, 10, C(255, 200, 200));
+    }
+    if (W.state == 2) {
+        DrawRectangle(0, 0, VW, VH, C(0, 60, 30, 120)); DrawText("ESCAPED!", VW / 2 - 50, 110, 20, C(120, 255, 170));
+        std::snprintf(buf, sizeof buf, "TIME %.1fs  BEST %.1fs  WINS %d", W.time, W.save.bestTime, W.save.wins);
+        int w = MeasureText(buf, 10); DrawText(buf, VW / 2 - w / 2, 140, 10, C(200, 255, 220));
+    }
 }
 
 int main() {
@@ -439,9 +603,12 @@ int main() {
     InitWindow(960, 540, "BIOMASS");
 #endif
     SetTargetFPS(60);
+    InitAudioDevice();
     RenderTexture2D rt = LoadRenderTexture(VW, VH);
     SetTextureFilter(rt.texture, TEXTURE_FILTER_POINT);
-    loadSprites(); loadEnemySprites();
+    loadSprites(); loadEnemySprites(); loadBackgrounds(); loadAudio();
+    SaveData& save = W.save;
+    loadSave(save);
     W.init(); snapCam();
 #ifdef BM_SHOTS
     if (const char* e = std::getenv("BM_LEVEL")) { int L = std::atoi(e); for (int l = 2; l <= L; l++) W.setLevel(l); W.hp = W.maxHp; }
@@ -458,7 +625,7 @@ int main() {
         }
     }
 #endif
-    bool prevDown[7] = {false, false, false, false, false, false, false};
+    bm::Buttons prevBtn;
     bool paused = false, prevGear = false;
     float deadT = 0;
 
@@ -472,17 +639,17 @@ int main() {
         std::vector<Vector2> tps;
         for (int i = 0; i < GetTouchPointCount(); i++) { Vector2 p = GetTouchPosition(i); tps.push_back(Vector2{(p.x - offx) / sc, (p.y - offy) / sc}); }
         if (tps.empty() && IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { Vector2 p = GetMousePosition(); tps.push_back(Vector2{(p.x - offx) / sc, (p.y - offy) / sc}); }
-        bool down[7] = {false, false, false, false, false, false, false}; bool gear = false;
+        bm::Buttons now; bool gear = false;
         Input in; bool joyOn = false; Vector2 joyV{0, 0};
         bool aimFound = false; Vector2 aimV{0, 0};
         static int selIdx = -2; static bool wasAim = false;
         const float wox = std::floor(camX), woy = std::floor(camY);
         for (auto& p : tps) {
-            if (inBtn(B_JUMP, p)) down[0] = true;
-            if (inBtn(B_GRAB, p)) down[1] = true;
-            if (inBtn(B_EAT, p)) down[2] = true;
-            for (int i = 0; i < 3; i++) if (inBtn(B_AB[i], p, 4)) down[3 + i] = true;
-            if (inBtn(B_ATK, p, 6)) down[6] = true;
+            if (inBtn(B_JUMP, p)) now.jump = true;
+            if (inBtn(B_GRAB, p)) now.grab = true;
+            if (inBtn(B_EAT, p)) now.eat = true;
+            for (int i = 0; i < 3; i++) if (inBtn(B_AB[i], p, 4)) now.ab[i] = true;
+            if (inBtn(B_ATK, p, 6)) now.atk = true;
             if (inBtn(B_GEAR, p, 10)) gear = true;
             {   // لمس حر في العالم = تحريك المجسات
                 bool onUI = inBtn(B_ATK, p, 6) || inBtn(B_JUMP, p) || inBtn(B_GRAB, p) || inBtn(B_EAT, p) || inBtn(B_GEAR, p, 10) || (p.x < 190 && p.y > 130);
@@ -514,13 +681,12 @@ int main() {
         float kx = (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D) ? 1.f : 0.f) - (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A) ? 1.f : 0.f);
         float ky = (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S) ? 1.f : 0.f) - (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W) ? 1.f : 0.f);
         if (kx != 0 || ky != 0) { in.ax = kx; in.ay = ky; }
-        down[6] |= kAtk; down[0] |= kJump; down[1] |= kGrab; down[2] |= kEat; down[3] |= k1; down[4] |= k2; down[5] |= k3;
-        in.jump = down[0] && !prevDown[0]; in.grab = down[1] && !prevDown[1]; in.eat = down[2] && !prevDown[2];
-        in.atk = down[6] && !prevDown[6];
-        in.ab1 = down[3] && !prevDown[3]; in.ab2 = down[4] && !prevDown[4]; in.ab3 = down[5] && !prevDown[5];
+        now.atk |= kAtk; now.jump |= kJump; now.grab |= kGrab; now.eat |= kEat;
+        now.ab[0] |= k1; now.ab[1] |= k2; now.ab[2] |= k3;
+        bm::applyButtons(in, now, prevBtn);
+        bool down[7] = {now.jump, now.grab, now.eat, now.ab[0], now.ab[1], now.ab[2], now.atk};
         bool anyPress = in.atk || in.jump || in.grab || in.eat || in.ab1 || in.ab2 || in.ab3;
-        for (int i = 0; i < 7; i++) prevDown[i] = down[i];
-        if ((gear && !prevGear) || IsKeyPressed(KEY_P)) paused = !paused;
+        paused = bm::pauseToggle(paused, gear && !prevGear, IsKeyPressed(KEY_P));
         prevGear = gear;
 
         // ----- تحديث -----
@@ -535,8 +701,9 @@ int main() {
                 in.jump = in.grab = in.eat = in.ab1 = in.ab2 = in.ab3 = in.atk = false;
             }
         }
-        float tx = clampf(W.pos.x + W.facing * 40.f - VW * 0.5f, 0, MAPW * TILE - VW);
-        if (!demoLock) camX += (tx - camX) * clampf(6.f * dt, 0, 1);
+        playEvents();
+        if (W.saveDirtyNow()) writeSave(W.save);
+        float tx = clampf(W.pos.x + W.facing * 40.f - VW * 0.5f, 0, MAPW * TILE - VW);        if (!demoLock) camX += (tx - camX) * clampf(6.f * dt, 0, 1);
         float ty = clampf(W.pos.y - VH * 0.55f + clampf(W.vel.y * 0.12f, -20.f, 30.f), 0, MAPH * TILE - VH);
         if (!demoLock) camY += (ty - camY) * clampf(5.f * dt, 0, 1);
         float shx = 0, shy = 0;

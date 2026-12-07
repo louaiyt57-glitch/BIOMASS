@@ -1,0 +1,9 @@
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+.tmp/
+*.sav
+*.sav.bak
+*.sav.tmp
