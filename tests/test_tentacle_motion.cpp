@@ -71,5 +71,40 @@ int main() {
         const float amount = bm::TentacleMotion::bendAmount(i, dash);
         assert(amount >= 0.035f && amount <= 0.20f);
     }
+
+    // 90-frame state-transition sweep: six independent appendages remain finite,
+    // normalized, and within the authored bend envelope through mixed gameplay states.
+    bm::V2 previous[6];
+    bool havePrevious[6] = {};
+    for (int frame=0; frame<90; ++frame) {
+        bm::TentacleMotionInput state;
+        state.time = float(frame) / 60.f;
+        state.moveSpeed = float((frame * 17) % 240);
+        state.grounded = (frame % 11) < 7;
+        state.airborne = !state.grounded;
+        state.attacking = (frame % 13) >= 9;
+        state.dashing = (frame % 19) >= 16;
+        state.enraged = (frame % 29) >= 24;
+        state.impact = (frame % 23) == 0;
+        state.landing = (frame % 17) == 0;
+        state.pinned = (frame % 31) == 8;
+        state.held = (frame % 37) == 12;
+        for (int i=0; i<6; ++i) {
+            const bm::V2 direction = bm::TentacleMotion::bendDirection(authored, i, state);
+            const float amount = bm::TentacleMotion::bendAmount(i, state);
+            assert(std::isfinite(direction.x) && std::isfinite(direction.y));
+            assert(std::fabs(bm::len(direction) - 1.f) < 0.001f);
+            assert(amount >= 0.035f && amount <= 0.20f);
+            if (havePrevious[i]) {
+                const float turn = std::fabs(std::atan2(
+                    previous[i].x * direction.y - previous[i].y * direction.x,
+                    bm::dot(previous[i], direction)));
+                assert(turn < 0.75f);
+            }
+            previous[i] = direction;
+            havePrevious[i] = true;
+        }
+    }
+
     std::cout << "tentacle independent motion checks passed\n";
 }
