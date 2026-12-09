@@ -70,3 +70,10 @@ Preserve the supplied BIOMASS creature design: compact low red body, one large e
 ## Working rule
 
 Complete, test, and review one stage before moving to the next. Report exactly what changed, what passed, what remains unverified, and never describe a prototype or unreviewed feature as finished.
+
+
+## Transformation form articulation checkpoint
+
+The three unlocked player transformation forms now render through the existing cut-out sprite-part layout instead of rotating the entire source image as one flat rectangle. The experiment/elite, mutant, and eye/containment forms each reuse their corresponding original embedded sprite and pivot layout. The renderer animates torso lean, head, both arms, and legs for locomotion, airborne movement, attack wind-up/strike, dash, mutant rage, and the eye form's spin. Existing source artwork is retained.
+
+This is a first articulated cut-out rig, not a deformable mesh or a true skinned bone system. It depends on the current rectangular part masks and pivot estimates in `PINFO`; visual seams and pivot accuracy still require screenshot/gameplay review. No visual approval is claimed until those screenshots are reviewed.
