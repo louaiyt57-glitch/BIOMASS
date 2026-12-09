@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(BIOMASS_BUILD_GAME "Build the raylib game executable" ON)
 option(BIOMASS_FETCH_RAYLIB "Fetch raylib when no system package is found" ON)
+option(BIOMASS_ENABLE_SCREENSHOT_TESTS "Enable automated visual QA capture hooks" OFF)
 
 # ------------------------------------------------------------------ raylib 5.5
 # Prefer a system raylib; otherwise fetch the pinned release. The fetched tree
@@ -30,6 +31,9 @@ if(BIOMASS_BUILD_GAME)
     add_executable(biomass src/main.cpp)
     target_include_directories(biomass PRIVATE src)
     target_link_libraries(biomass PRIVATE raylib)
+    if(BIOMASS_ENABLE_SCREENSHOT_TESTS)
+        target_compile_definitions(biomass PRIVATE BM_SHOTS)
+    endif()
     # Assets (backgrounds, audio) sit next to the executable at run time.
     add_custom_command(TARGET biomass POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
