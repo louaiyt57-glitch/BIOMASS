@@ -13,6 +13,19 @@ int main() {
     assert(rig.initialized);
     const float length = rig.totalLength;
 
+    // Separate appendages capture their own rest-pose bend side.
+    bm::Tentacle mirrored;
+    for (int i = 0; i <= bm::Tentacle::N; ++i)
+        mirrored.p[i] = bm::V2(float(i) * 5.f, -std::sin(float(i) * 0.4f) * 3.f);
+    bm::TentacleRig mirroredRig;
+    mirroredRig.initialize(mirrored);
+    assert(rig.restBendSide * mirroredRig.restBendSide < 0.f);
+    const bm::V2 probeRoot(0, 0), probeTarget(40, 10);
+    const bm::V2 bendA = rig.preferredBendFor(probeRoot, probeTarget);
+    const bm::V2 bendB = mirroredRig.preferredBendFor(probeRoot, probeTarget);
+    assert(bm::dot(bendA, bendB) < -0.99f);
+    const float capturedSide = rig.restBendSide;
+
     // Reachable targets: verify both anchors and every fixed bone length.
     const bm::V2 root(10, 20);
     const bm::V2 targets[] = {
@@ -32,6 +45,7 @@ int main() {
         source.p[i] = bm::V2(float(i) * 4.f, std::cos(float(i) * 0.3f) * 5.f);
     rig.seedPose(source);
     assert(std::fabs(rig.totalLength - length) < 0.001f);
+    assert(rig.restBendSide == capturedSide); // animated physics cannot flip the authored side
     rig.solve(source.p[0], source.p[bm::Tentacle::N], bm::V2(1, 0));
     assert(rig.rootError() < 0.001f);
     assert(rig.targetError() < 0.05f);
