@@ -27,6 +27,16 @@ struct TentacleRig {
         initialized = true;
     }
 
+    // Refresh the animated pose without recalculating the skeleton's rest lengths.
+    // This lets existing Verlet motion seed each frame while the rig keeps a
+    // stable bone-length definition across frames.
+    void seedPose(const Tentacle& source) {
+        if (!initialized) { initialize(source); return; }
+        for (int i = 0; i <= JOINTS; ++i) joints[i] = source.p[i];
+        root = joints[0];
+        target = joints[JOINTS];
+    }
+
     void solve(V2 newRoot, V2 newTarget, V2 preferredBend = V2(0, 1)) {
         if (!initialized) return;
         root = newRoot; target = newTarget;
