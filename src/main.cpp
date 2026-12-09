@@ -466,12 +466,12 @@ static void drawPlayer(float ox, float oy, float t) {
         // that drives the existing tapered pixel-art stroke renderer.
         TentacleRig& rig = gPlayerRigs[i];
         rig.seedPose(tt);
-        V2 axis = norm(tt.p[Tentacle::N] - tt.p[0]);
-        V2 perpendicular(-axis.y, axis.x);
-        V2 midOffset = tt.p[Tentacle::N / 2] - (tt.p[0] + tt.p[Tentacle::N]) * 0.5f;
-        float bendSide = dot(midOffset, perpendicular) >= 0 ? 1.f : -1.f;
-        rig.bend = 0.10f;
-        rig.solve(tt.p[0], tt.p[Tentacle::N], perpendicular * bendSide);
+        // Independent bend strength per appendage; preferred side is captured once
+        // from this chain's own rest pose and remains stable as the target moves.
+        static const float bendStrength[6] = {0.085f, 0.105f, 0.095f, 0.12f, 0.10f, 0.115f};
+        rig.bend = bendStrength[i];
+        rig.solve(tt.p[0], tt.p[Tentacle::N],
+                  rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]));
         for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
             float f = 1.f - (float)j / Tentacle::N;
             float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
