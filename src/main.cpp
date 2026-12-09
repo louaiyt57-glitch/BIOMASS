@@ -316,8 +316,19 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     if (air) { for (int i = 0; i < 5; i++) ang[i] = 0.9f * std::sin(t * 14.f + i * 1.7f); return; }
     if (fly) {
         float fl = std::sin(t * 14.f + b.home.x);
-        { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
-        bob = std::sin(t * 4.f + b.home.x) * 1.5f; return;
+        if (b.kind == CONTAIN) {
+            // Containment boss: heavy hovering, guarded idle, then broad two-arm attack.
+            bob = std::sin(t * 3.2f + b.home.x) * 2.0f;
+            ang[0] = 0.04f * std::sin(t * 2.2f);
+            ang[1] = 0.35f + 0.22f * fl;
+            ang[2] = 0.35f - 0.22f * fl;
+            if (b.phase == 1) { ang[1] = 1.65f; ang[2] = 1.65f; ang[0] = -0.18f; }
+            else if (b.phase == 2) { ang[1] = -0.75f; ang[2] = -0.75f; ang[0] = 0.22f; }
+        } else {
+            { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
+            bob = std::sin(t * 4.f + b.home.x) * 1.5f;
+        }
+        return;
     }
     const KindInfo& KK = info(b.kind);
     bool inAir = b.grounded <= 0 && b.st != B_HELD;
@@ -347,6 +358,11 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     if (b.kind == MUTANT) {
         if (b.phase == 1) { ang[1] = ang[2] = 2.5f + 0.15f * std::sin(t * 30.f); ang[0] = -0.25f; }
         else if (b.phase == 2) { ang[2] = 1.3f; ang[1] = 1.0f; ang[0] = 0.3f; }
+    }
+    if (b.kind == ELITE) {
+        // Elite boss: compact blade guard, cross-body strike, then recovery pose.
+        if (b.phase == 1) { ang[0] = -0.12f; ang[1] = 1.85f; ang[2] = 0.25f; ang[3] = -0.25f; ang[4] = 0.15f; }
+        else if (b.phase == 2) { ang[0] = 0.22f; ang[1] = -0.35f; ang[2] = 2.25f; ang[3] = 0.2f; ang[4] = -0.3f; }
     }
     if (b.kind == SPIDER && b.grounded <= 0) { ang[3] = 0.8f; ang[4] = -0.8f; }
     if (b.kind == EXPERIMENT && !moving) { ang[1] = 0.3f * std::sin(t * 5.f + b.pos.x); ang[2] = -ang[1]; }
