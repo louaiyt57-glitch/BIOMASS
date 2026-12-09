@@ -465,7 +465,7 @@ static void drawPlayer(float ox, float oy, float t) {
         // authoritative for pinning/collisions; FABRIK supplies the bone chain
         // that drives the existing tapered pixel-art stroke renderer.
         TentacleRig& rig = gPlayerRigs[i];
-        rig.initialize(tt);
+        rig.seedPose(tt);
         V2 axis = norm(tt.p[Tentacle::N] - tt.p[0]);
         V2 perpendicular(-axis.y, axis.x);
         V2 midOffset = tt.p[Tentacle::N / 2] - (tt.p[0] + tt.p[Tentacle::N]) * 0.5f;
