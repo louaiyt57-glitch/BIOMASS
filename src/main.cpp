@@ -494,12 +494,14 @@ static void drawPlayer(float ox, float oy, float t) {
         // from this chain's own rest pose and remains stable as the target moves.
         TentacleMotionInput motion;
         motion.time = t;
-        motion.moveSpeed = std::fabs(W.vel.x);
+        motion.moveSpeed = std::fabs(W.vel.x) + std::fabs(W.vel.y) * 0.25f;
         motion.grounded = W.onGround;
         motion.airborne = !W.onGround;
         motion.attacking = W.atkT > 0.f;
         motion.dashing = W.dashT > 0.f;
         motion.enraged = W.rageT > 0.f;
+        motion.impact = W.hurt > 0.01f;
+        motion.landing = W.landSquash > 0.03f;
         motion.pinned = tt.pinned;
         motion.held = W.held >= 0 && W.heldArm == i;
         rig.bend = TentacleMotion::bendAmount(i, motion);
