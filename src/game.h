@@ -679,6 +679,7 @@ struct World {
         } else if (in.ab2 && has(2) && cdShock <= 0 && morph == 3) {    // دوران الشفرات: مجسات العين الحادة تدور وتقتل كل من يقترب
             cdShock = M_CD2[3]; spinT = 2.6f; shake = 5; burst(pos, 20, 150, 2, 0.5f);
         } else if (in.ab2 && has(2) && cdShock <= 0) {
+            if (morph == 2) { abilityPose = 2; abilityPoseT = 0.48f; }
             cdShock = morph == 2 ? M_CD2[2] : maxShock; float WR = morph == 2 ? 170.f : 110.f, WD = morph == 2 ? 2.2f : 1.f; shake = 7; burst(pos + V2(0, R), 30, 150, 1, 0.5f);
             { int px = (int)(pos.x / TILE), py = (int)(pos.y / TILE);
               for (int yy = py - 6; yy <= py + 6; yy++) for (int xx = px - 6; xx <= px + 6; xx++)
