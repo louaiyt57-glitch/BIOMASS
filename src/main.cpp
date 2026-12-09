@@ -854,6 +854,14 @@ int main() {
         }
     }
 #endif
+#ifdef BM_SHOTS
+    const char* capturePath = std::getenv("BM_CAPTURE");
+    int captureFrames = capturePath ? 3 : 0;
+    if (capturePath) {
+        if (const char* n = std::getenv("BM_CAPTURE_FRAMES"))
+            captureFrames = std::max(1, std::atoi(n));
+    }
+#endif
     bm::Buttons prevBtn;
     bool paused = false, prevGear = false;
     float deadT = 0;
@@ -970,6 +978,16 @@ int main() {
         ClearBackground(BLACK);
         DrawTexturePro(rt.texture, Rectangle{0, 0, (float)VW, -(float)VH}, Rectangle{offx, offy, VW * sc, VH * sc}, Vector2{0, 0}, 0, WHITE);
         EndDrawing();
+#ifdef BM_SHOTS
+        if (capturePath && --captureFrames <= 0) {
+            Image capture = LoadImageFromTexture(rt.texture);
+            ImageFlipVertical(&capture);
+            if (!ExportImage(capture, capturePath))
+                TraceLog(LOG_ERROR, "Failed to export visual QA capture: %s", capturePath);
+            UnloadImage(capture);
+            break;
+        }
+#endif
     }
     CloseWindow();
     return 0;
