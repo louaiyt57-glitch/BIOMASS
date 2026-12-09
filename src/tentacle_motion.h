@@ -1,4 +1,4 @@
-// BIOMASS - independent organic motion profiles for the six original tentacles.
+// BIOMASS - independent organic motion profiles for up to six gameplay tentacle chains.
 #pragma once
 #include "game.h"
 #include <cmath>
