@@ -638,9 +638,10 @@ static void drawPlayer(float ox, float oy, float t) {
         static float lastPoseTime = -1.f;
         static float poseAngles[5] = {0, 0, 0, 0, 0};
         static float poseTorsoTurn = 0.f, poseBob = 0.f;
-        const float poseDt = lastPoseTime < 0.f ? 0.f : clampf(t - lastPoseTime, 0.f, 0.1f);
+        const bool poseReset = lastPoseTime < 0.f || t < lastPoseTime || lastPoseMorph != W.morph;
+        const float poseDt = poseReset ? 0.f : clampf(t - lastPoseTime, 0.f, 0.1f);
         lastPoseTime = t;
-        if (lastPoseMorph != W.morph) {
+        if (poseReset) {
             for (int i = 0; i < 5; ++i) poseAngles[i] = ang[i];
             poseTorsoTurn = torsoTurn; poseBob = bob;
             lastPoseMorph = W.morph;
