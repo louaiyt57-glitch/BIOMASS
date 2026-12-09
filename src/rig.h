@@ -15,6 +15,9 @@ struct TentacleRig {
     // Signed local bend preference captured from this tentacle's authored/physics rest pose.
     // Each of the six chains keeps its own side instead of following noisy frame-to-frame offsets.
     float restBendSide = 1.f;
+    // Maximum change in direction between neighboring links (radians).
+    // A generous limit keeps organic loops possible while rejecting needle-like kinks.
+    float maxJointTurn = 2.20f;
     int iterations = 16;
     bool initialized = false;
 
@@ -52,6 +55,21 @@ struct TentacleRig {
         return V2(-axis.y * restBendSide, axis.x * restBendSide);
     }
 
+    V2 constrainDirection(V2 previousDirection, V2 candidateDirection) const {
+        previousDirection = norm(previousDirection);
+        candidateDirection = norm(candidateDirection);
+        if (len(previousDirection) < 0.001f) return candidateDirection;
+        if (len(candidateDirection) < 0.001f) return previousDirection;
+        const float cross = previousDirection.x * candidateDirection.y -
+                            previousDirection.y * candidateDirection.x;
+        const float cosine = clampf(dot(previousDirection, candidateDirection), -1.f, 1.f);
+        const float angle = std::atan2(cross, cosine);
+        const float limited = clampf(angle, -maxJointTurn, maxJointTurn);
+        const float cs = std::cos(limited), sn = std::sin(limited);
+        return V2(previousDirection.x * cs - previousDirection.y * sn,
+                  previousDirection.x * sn + previousDirection.y * cs);
+    }
+
     void solve(V2 newRoot, V2 newTarget, V2 preferredBend = V2(0, 1)) {
         if (!initialized) return;
         root = newRoot;
@@ -83,6 +101,7 @@ struct TentacleRig {
             for (int i = 0; i < JOINTS; ++i) {
                 V2 d = norm(joints[i + 1] - joints[i]);
                 if (len(d) < 0.001f) d = axis;
+                if (i > 0) d = constrainDirection(joints[i] - joints[i - 1], d);
                 joints[i + 1] = joints[i] + d * lengths[i];
             }
             for (int i = 1; i < JOINTS; ++i) {
@@ -105,9 +124,22 @@ struct TentacleRig {
             for (int i = 0; i < JOINTS; ++i) {
                 V2 d = norm(joints[i + 1] - joints[i]);
                 if (len(d) < 0.001f) d = axis;
+                if (i > 0) d = constrainDirection(joints[i] - joints[i - 1], d);
                 joints[i + 1] = joints[i] + d * lengths[i];
             }
         }
+    }
+
+    float maxTurnError() const {
+        float excess = 0.f;
+        for (int i = 1; i < JOINTS; ++i) {
+            const V2 a = norm(joints[i] - joints[i - 1]);
+            const V2 b = norm(joints[i + 1] - joints[i]);
+            if (len(a) < 0.001f || len(b) < 0.001f) continue;
+            const float angle = std::fabs(std::atan2(a.x * b.y - a.y * b.x, dot(a, b)));
+            excess = std::max(excess, angle - maxJointTurn);
+        }
+        return std::max(0.f, excess);
     }
 
     float maxLengthError() const {
