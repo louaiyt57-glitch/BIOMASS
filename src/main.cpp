@@ -535,7 +535,7 @@ static void drawPlayer(float ox, float oy, float t) {
         const float sc = W.R / morphBaseR[W.morph];
         const float tw = (float)MT.width, th = (float)MT.height;
         const bool eyeF = W.morph == 3;
-        const bool run = (W.onGround || eyeF) && std::fabs(W.vel.x) > 8.f;
+        const bool run = !eyeF && W.onGround && std::fabs(W.vel.x) > 8.f;
         const float ph = W.stepPhase * 3.14159265f;
         const float move = run ? std::sin(ph) : 0.f;
         float ang[5] = {0, 0, 0, 0, 0};
@@ -552,6 +552,16 @@ static void drawPlayer(float ox, float oy, float t) {
             ang[1] = 0.10f * std::sin(t * 2.1f + W.pos.x * 0.01f);
             ang[2] = -ang[1];
         }
+        if (eyeF) {
+            // The eye form is airborne: use a hovering/fin cycle, never a ground run.
+            const float flap = std::sin(t * 8.5f + W.pos.x * 0.012f);
+            ang[1] = 0.42f + 0.48f * flap;
+            ang[2] = 0.42f - 0.48f * flap;
+            ang[3] = 0.18f * std::sin(t * 8.5f + 1.2f);
+            ang[4] = -0.18f * std::sin(t * 8.5f + 1.2f);
+            bob += std::sin(t * 5.f) * 1.2f;
+            torsoTurn = clampf(W.vel.x * 0.0018f, -0.16f, 0.16f);
+        }
         if (!W.onGround && !eyeF) {
             const bool rising = W.vel.y < -20.f;
             ang[1] += rising ? 0.85f : 0.35f;
@@ -561,7 +571,8 @@ static void drawPlayer(float ox, float oy, float t) {
             bob += rising ? -1.2f : 0.5f;
         }
         if (W.atkT > 0.f) {
-            const float phase = 1.f - W.atkT / 0.2f;
+            const float attackDuration = (W.morph == 1 && W.atkT > 0.2f) ? 0.3f : 0.2f;
+            const float phase = clampf(1.f - W.atkT / attackDuration, 0.f, 1.f);
             const float windup = phase < 0.42f ? phase / 0.42f : (1.f - phase) / 0.58f;
             const float strike = phase >= 0.42f ? 1.f : 0.f;
             ang[0] = -0.12f * windup;
@@ -574,6 +585,18 @@ static void drawPlayer(float ox, float oy, float t) {
             ang[3] = -0.25f; ang[4] = 0.35f;
             torsoTurn = W.facing * 0.24f;
         }
+        if (W.morph == 1 && W.hasteT > 0.f) {
+            const float hastePulse = std::sin(t * 16.f);
+            ang[1] += -0.18f + 0.22f * hastePulse;
+            ang[2] += 0.22f - 0.22f * hastePulse;
+            torsoTurn += W.facing * 0.06f;
+        }
+        if (W.morph == 1 && W.atkT > 0.f) {
+            const float blade = std::sin(t * 42.f);
+            ang[1] = 1.15f + 0.85f * blade;
+            ang[2] = 1.15f - 0.85f * blade;
+            torsoTurn += W.facing * 0.08f * blade;
+        }
         if (W.morph == 2 && W.rageT > 0.f) {
             const float pulse = std::sin(t * 18.f);
             ang[1] = 1.05f + pulse * 0.12f;
@@ -584,8 +607,12 @@ static void drawPlayer(float ox, float oy, float t) {
         if (eyeF) {
             ang[1] = 0.55f + 0.42f * std::sin(t * 14.f);
             ang[2] = 0.55f - 0.42f * std::sin(t * 14.f);
-            if (W.spinT > 0.f) torsoTurn = W.spinAng;
-            else torsoTurn = clampf(W.vel.x * 0.0035f, -0.3f, 0.3f);
+            if (W.spinT > 0.f) {
+                const float bladePulse = std::sin(t * 25.f);
+                ang[1] = 1.0f + 0.85f * bladePulse;
+                ang[2] = 1.0f - 0.85f * bladePulse;
+                torsoTurn = clampf(W.vel.x * 0.0012f, -0.12f, 0.12f);
+            }
         }
         bm::constrainSpritePose(sk, ang);
         // Smooth joint changes across locomotion/attack states to avoid one-frame snaps.
