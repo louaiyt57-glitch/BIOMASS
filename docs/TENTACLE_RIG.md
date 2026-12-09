@@ -4,8 +4,9 @@
 
 - Branch: `feature/organic-tentacle-rig-latest`
 - Base: `main` at `174976edc0ecb9e1dd0c016bc135dc47e0f4eae3`
-- Rig integration commit: `d33d47c33485bee15f1000203944b2c0e652cbda`
-- GitHub Actions run for that commit: build and CTest completed successfully.
+- Latest verified rig commit: `f081b01adb6d578b1f6134ab7e1f3662c85e9807`
+- GitHub Actions run `48302624678` completed successfully: CMake configure, game build, and CTest all passed.
+- A follow-up stress-test commit is now on this branch; its CI result is pending.
 - Pull request remains a draft; do not merge until visual review is complete.
 
 ## What is implemented
@@ -14,7 +15,8 @@
 2. Six persistent player rig instances connected to the existing tentacle drawing loop.
 3. Rest lengths are initialized once and retained while the current Verlet pose seeds each frame.
 4. Existing physics remains authoritative for pinning and collision; the rig currently drives the rendered joint chain.
-5. A headless rig test is registered with CTest.
+5. A headless rig test is registered with CTest, including reachable/unreachable targets, near-root targets, rest-pose seeding, and endpoint convergence checks.
+6. A deterministic 240-frame rapid-target/direction-change stress loop has been added; await its CI result before marking it verified.
 
 ## What is not complete
 
