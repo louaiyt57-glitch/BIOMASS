@@ -4,9 +4,8 @@
 
 - Branch: `feature/organic-tentacle-rig-latest`
 - Base: `main` at `174976edc0ecb9e1dd0c016bc135dc47e0f4eae3`
-- Latest verified rig commit: `f081b01adb6d578b1f6134ab7e1f3662c85e9807`
-- GitHub Actions run `48302624678` completed successfully: CMake configure, game build, and CTest all passed.
-- A follow-up stress-test commit is now on this branch; its CI result is pending.
+- Previous verified checkpoint `a9bcda667edf7700fe9fa3146bacfbccf899d45b` passed GitHub Actions run `48333782295`.
+- New joint-turn-limit work is committed on the current branch; CI for the latest head is pending (`48334480665`).
 - Pull request remains a draft; do not merge until visual review is complete.
 
 ## What is implemented
@@ -16,13 +15,15 @@
 3. Rest lengths are initialized once and retained while the current Verlet pose seeds each frame.
 4. Existing physics remains authoritative for pinning and collision; the rig currently drives the rendered joint chain.
 5. A headless rig test is registered with CTest, including reachable/unreachable targets, near-root targets, rest-pose seeding, and endpoint convergence checks.
-6. A deterministic 240-frame rapid-target/direction-change stress loop has been added; await its CI result before marking it verified.
+6. Each chain now retains its own signed rest-bend preference and has a separate bend-strength setting.
+7. A configurable maximum joint turn is enforced during the forward solve; `maxTurnError()` exposes any remaining excess for tests.
+8. The 240-frame rapid-target stress test now also checks the joint-turn limit. Latest CI is pending.
 
 ## What is not complete
 
 - No verified in-game screenshot or visual review exists yet.
 - This is not a pixel-skinning/mesh deformation system. The tentacles are still rendered as tapered strokes between solved joints.
-- No authored per-tentacle rest-pose assets, per-joint constraints, collision-aware rig solve, or animation state blending have been completed.
+- The current turn cap is a first-pass kinematic safeguard, not a full anatomically authored curvature profile. Collision-aware rig solving and animation-state blending are not complete.
 - The character's body, eye, legs, and original sprite layers have not been converted into a complete skeletal animation system.
 - Passing CI does not establish visual quality, gameplay feel, or release readiness.
 
