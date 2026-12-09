@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #if defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
@@ -879,10 +880,15 @@ int main() {
 #endif
 #ifdef BM_SHOTS
     const char* capturePath = std::getenv("BM_CAPTURE");
-    int captureFrames = capturePath ? 3 : 0;
+    int captureFrameLimit = capturePath ? 3 : 0;
+    int captureEvery = 0;
+    int captureElapsed = 0;
+    int captureIndex = 0;
     if (capturePath) {
         if (const char* n = std::getenv("BM_CAPTURE_FRAMES"))
-            captureFrames = std::max(1, std::atoi(n));
+            captureFrameLimit = std::max(1, std::atoi(n));
+        if (const char* n = std::getenv("BM_CAPTURE_EVERY"))
+            captureEvery = std::max(0, std::atoi(n));
     }
 #endif
     bm::Buttons prevBtn;
@@ -1002,13 +1008,31 @@ int main() {
         DrawTexturePro(rt.texture, Rectangle{0, 0, (float)VW, -(float)VH}, Rectangle{offx, offy, VW * sc, VH * sc}, Vector2{0, 0}, 0, WHITE);
         EndDrawing();
 #ifdef BM_SHOTS
-        if (capturePath && --captureFrames <= 0) {
-            Image capture = LoadImageFromTexture(rt.texture);
-            ImageFlipVertical(&capture);
-            if (!ExportImage(capture, capturePath))
-                TraceLog(LOG_ERROR, "Failed to export visual QA capture: %s", capturePath);
-            UnloadImage(capture);
-            break;
+        if (capturePath) {
+            ++captureElapsed;
+            const bool finalFrame = captureElapsed >= captureFrameLimit;
+            const bool sampleFrame = captureEvery > 0 &&
+                (captureElapsed % captureEvery == 0 || finalFrame);
+            const bool singleFrame = captureEvery <= 0 && finalFrame;
+            if (sampleFrame || singleFrame) {
+                Image capture = LoadImageFromTexture(rt.texture);
+                ImageFlipVertical(&capture);
+                char sequencePath[1024];
+                const char* outputPath = capturePath;
+                if (captureEvery > 0) {
+                    const size_t pathLength = std::strlen(capturePath);
+                    const int stemLength = pathLength >= 4 &&
+                        std::strcmp(capturePath + pathLength - 4, ".png") == 0
+                        ? (int)pathLength - 4 : (int)pathLength;
+                    std::snprintf(sequencePath, sizeof(sequencePath), "%.*s-%03d.png",
+                                  stemLength, capturePath, ++captureIndex);
+                    outputPath = sequencePath;
+                }
+                if (!ExportImage(capture, outputPath))
+                    TraceLog(LOG_ERROR, "Failed to export visual QA capture: %s", outputPath);
+                UnloadImage(capture);
+            }
+            if (finalFrame) break;
         }
 #endif
     }
