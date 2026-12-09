@@ -38,6 +38,7 @@ int main() {
         assert(rig.rootError() < 0.001f);
         assert(rig.targetError() < 0.05f);
         assert(rig.maxLengthError() < 0.02f);
+        assert(rig.maxTurnError() < 0.01f);
     }
 
     // A new physics pose must not silently redefine the rig's rest lengths.
@@ -50,6 +51,7 @@ int main() {
     assert(rig.rootError() < 0.001f);
     assert(rig.targetError() < 0.05f);
     assert(rig.maxLengthError() < 0.02f);
+    assert(rig.maxTurnError() < 0.01f);
 
     // Stress rapid direction changes and a zero-length preferred bend vector.
     // This catches unstable normalization and endpoint drift during fast movement.
@@ -63,6 +65,7 @@ int main() {
         assert(rig.rootError() < 0.001f);
         assert(rig.targetError() < 0.05f);
         assert(rig.maxLengthError() < 0.02f);
+        assert(rig.maxTurnError() < 0.01f);
     }
 
     // Unreachable targets extend along the target direction without stretching links.
