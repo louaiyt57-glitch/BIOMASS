@@ -604,6 +604,22 @@ static void drawPlayer(float ox, float oy, float t) {
             ang[0] = -0.18f;
             bob += std::sin(t * 9.f) * 0.8f;
         }
+        if (W.morph == 2 && W.abilityPose == 2 && W.abilityPoseT > 0.f) {
+            const float phase = clampf(1.f - W.abilityPoseT / 0.48f, 0.f, 1.f);
+            if (phase < 0.42f) {
+                const float wind = phase / 0.42f;
+                ang[1] = -0.35f - 1.45f * wind;
+                ang[2] = -0.35f - 1.45f * wind;
+                ang[0] = -0.22f * wind;
+                bob -= 2.5f * wind;
+            } else {
+                const float impact = (phase - 0.42f) / 0.58f;
+                ang[1] = 1.75f * (1.f - impact) - 0.25f;
+                ang[2] = 1.75f * (1.f - impact) - 0.25f;
+                ang[0] = 0.3f * (1.f - impact);
+                bob += 2.f * (1.f - impact);
+            }
+        }
         if (eyeF) {
             ang[1] = 0.55f + 0.42f * std::sin(t * 14.f);
             ang[2] = 0.55f - 0.42f * std::sin(t * 14.f);
