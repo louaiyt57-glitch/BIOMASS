@@ -168,7 +168,7 @@ struct World {
     float R = 9, hp = 100, maxHp = 100, reach = 56, facing = 1;
     int level = 1, eaten = 0;
     Tentacle t[6];
-    int nT = 4;
+    int nT = 6;
     int held = -1, heldArm = -1, manualIdx = -1;
     bool aimOn = false; V2 aim;
     float cdDash = 0, cdShock = 0, cdRage = 0, rageT = 0;
@@ -276,7 +276,7 @@ struct World {
             if (bodies.size() > n0) bodies.back().room = s.room;
         }
         pos = V2(5 * (float)TILE, 29 * (float)TILE - 20.f); vel = V2();
-        R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
+        R = 11; hp = maxHp = 100; reach = 64; nT = 6; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
         unlocked = morph = 0; beamT = hasteT = morphFlash = spinT = abilityPoseT = 0; abilityPose = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
@@ -452,11 +452,12 @@ struct World {
         emit(SFX_LEVELUP);
         reach = 64 + (lv - 1) * 5; maxHp += 25; hp = maxHp; R = formR();
         levelFlash = 1.5f;
-        int want = lv >= 10 ? 6 : (lv >= 5 ? 5 : 4);
-        for (; nT < want; nT++) { t[nT].pinned = false; t[nT].cd = 0; for (int j = 0; j <= Tentacle::N; j++) t[nT].p[j] = t[nT].q[j] = pos; }
+        // The original creature has six tentacles from the start. Evolution changes
+        // its form and abilities, never the number or silhouette of its appendages.
+        nT = 6;
         if (lv == 5 || lv == 10) {      // تطور الشكل
             levelFlash = 2.5f; shake = 12; burst(pos, 50, 190, 0, 1.0f); burst(pos, 30, 150, 1, 0.7f);
-            showMsg(lv == 5 ? "EVOLUTION! Form II - a fifth tentacle grows" : "FINAL EVOLUTION! Form III - the apex predator", 3.5f);
+            showMsg(lv == 5 ? "EVOLUTION! Form II - six tentacles, new abilities" : "FINAL EVOLUTION! Form III - the apex predator", 3.5f);
         }
         else if (lv == 2) showMsg("LEVEL 2! Dash unlocked");
         else if (lv == 3) showMsg("LEVEL 3! Shockwave unlocked");
