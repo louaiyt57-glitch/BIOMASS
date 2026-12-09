@@ -11,8 +11,10 @@
 #include <cstring>
 #include <algorithm>
 #include <string>
+#include "level.h"
 
 namespace bm {
+
 
 struct V2 {
     float x = 0, y = 0;
@@ -30,10 +32,8 @@ inline float len(V2 a) { return std::sqrt(a.x * a.x + a.y * a.y); }
 inline V2 norm(V2 a) { float l = len(a); return l > 1e-5f ? a * (1.f / l) : V2(0, 0); }
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 
-constexpr int TILE = 16, MAPW = 170, MAPH = 45;
-constexpr int FR[4] = {10, 21, 32, 43};          // صف سطح كل طابق (أعلى طابق = 0)
-constexpr float EXIT_X = 44.f;                    // باب الخروج أسفل اليسار
-enum : uint8_t { AIR = 0, SOLID = 1, BREAK = 2 };
+constexpr int TILE = 16, MAPW = 300, MAPH = 129;
+enum : uint8_t { AIR = 0, SOLID = 1, BREAK = 2, DOOR = 3 };   // DOOR: باب مغلق (صلب)
 
 struct Rng {
     uint32_t s = 20261206u;
@@ -45,7 +45,7 @@ struct Input {
     bool atk = false;
     float ax = 0, ay = 0;                       // عصا التحكم (مستمر)
     bool jump = false, grab = false, eat = false;  // ضغطة هذا الإطار
-    bool ab1 = false, ab2 = false, ab3 = false;
+    bool ab1 = false, ab2 = false, ab3 = false, morph = false;
     bool aimOn = false; float aimX = 0, aimY = 0; int aimIdx = -1;   // لمس العالم: -2 كل المجسات الحرة، >=0 مجس محدد
 };
 
@@ -118,13 +118,13 @@ static const KindInfo KI[KIND_COUNT] = {
     /*DRONE*/      {6, 14, .30f, 1.0f, true, false, 0, 240, 0},
     /*SPIDER*/     {8, 32, .20f, 0.9f, false, false, 0, 220, 7},
     /*EXPERIMENT*/ {7, 30, .25f, 1.0f, false, false, 2, 260, 8},
-    /*MUTANT*/     {16, 240, .10f, 0.4f, false, true, 5, 260, 16},
+    /*MUTANT*/     {22, 380, .10f, 0.4f, false, true, 5, 280, 22},
     /*EYE*/        {10, 45, .30f, 1.0f, true, false, 2, 240, 0},
-    /*CONTAIN*/    {14, 280, .10f, 0.4f, false, true, 5, 300, 0},
-    /*ELITE*/      {21, 420, .05f, 0.3f, false, true, 0, 320, 12},
+    /*CONTAIN*/    {18, 520, .10f, 0.4f, true, true, 5, 340, 0},
+    /*ELITE*/      {13, 650, .05f, 0.35f, false, true, 3, 340, 17},
     /*BARREL*/     {7, 12, .45f, 1.0f, false, false, 0, 0, 0}};
 inline const KindInfo& info(Kind k) { return KI[k]; }
-static const char* const KIND_NAME[KIND_COUNT] = {"Scientist", "Soldier", "Heavy Guard", "Drone", "Spider Bot", "Experiment", "MUTANT", "Flying Eye", "CONTAINMENT UNIT", "ELITE GUARD", "Barrel"};
+static const char* const KIND_NAME[KIND_COUNT] = {"Scientist", "Soldier", "Heavy Guard", "Drone", "Spider Bot", "Experiment", "MUTANT", "Flying Eye", "EYE OVERLORD", "EXPERIMENT PRIME", "Barrel"};
 
 enum { P_HEAD = 1, P_ARM_B = 2, P_ARM_F = 4, P_LEG_B = 8, P_LEG_F = 16 };
 // تقسيم كل رسم إلى أجزاء: نسبة الرأس، الأرجل، الذراع الخلفي، الذراع الأمامي (0 = لا يوجد)
@@ -132,8 +132,8 @@ struct PartInfo { float hf, lf, ab, af; };
 static const PartInfo PINFO[KIND_COUNT] = {
     /*HUMAN*/ {.32f, .36f, .22f, .30f}, /*SOLDIER*/ {.30f, .35f, .22f, .30f}, /*HEAVY*/ {.26f, .33f, .22f, .30f},
     /*DRONE*/ {0, 0, .25f, .25f}, /*SPIDER*/ {0, .5f, 0, 0}, /*EXPERIMENT*/ {.2f, .38f, .22f, .22f},
-    /*MUTANT*/ {.3f, .3f, .25f, .3f}, /*EYE*/ {0, 0, .3f, .3f}, /*CONTAIN*/ {.2f, 0, .22f, .22f},
-    /*ELITE*/ {.24f, .3f, .22f, .25f}, /*BARREL*/ {0, 0, 0, 0}};
+    /*MUTANT*/ {.3f, .3f, .25f, .3f}, /*EYE*/ {0, 0, .3f, .3f}, /*CONTAIN*/ {0, 0, .3f, .3f},
+    /*ELITE*/ {.2f, .38f, .22f, .22f}, /*BARREL*/ {0, 0, 0, 0}};
 
 struct Limb { V2 p, v; float a = 0, av = 0, face = 1, age = 0; Kind kind = HUMAN; uint8_t part = 0; };
 
@@ -143,7 +143,7 @@ struct Body {
     float r = 5, hp = 20, maxHp = 20, angle = 0, angVel = 0, stun = 0, shootT = 1, dirx = 1, rest = 0.25f;
     float grounded = 0, wander = 0, still = 0, face = 1;
     float t1 = 0, t2 = 0, contact = 0, hitCd = 0, flash = 0;
-    int shots = 0, phase = 0; uint8_t lost = 0;
+    int shots = 0, phase = 0; uint8_t lost = 0; int room = -1;
     BState st = B_IDLE;
     bool alive = true;
 };
@@ -162,6 +162,7 @@ struct Bullet { V2 p, v; float life; float dmg = 6; };
 
 struct World {
     uint8_t tiles[MAPH][MAPW];
+    bool roomLocked[NROOMS], roomCleared[NROOMS]; float roomT[NROOMS]; int roomN[NROOMS]; int curRoom = -1;
     // الوحش
     V2 pos, vel;
     float R = 9, hp = 100, maxHp = 100, reach = 56, facing = 1;
@@ -177,6 +178,34 @@ struct World {
     bool onGround = false;
     float landSquash = 0, stepPhase = 0, airTime = 0;   // لرسم الحركة
     float dashT = 0; int bossesDown = 0;
+    // ---------- التحوّل إلى الزعماء (يُفتح بقتل الزعيم) ----------
+    // 0 الوحش الأساسي، 1 الحارس النخبة (نحيف سريع)، 2 المتحوّل (عضلات)، 3 وحدة الاحتواء (عملاق مدرّع)
+    int unlocked = 0, morph = 0; float beamT = 0, hasteT = 0, morphFlash = 0, spinT = 0, spinAng = 0; V2 beamDir = V2(1, 0);
+    static constexpr float M_R[4] = {0, 10.f, 17.f, 12.f};          // نصف قطر شكل الزعيم
+    static constexpr float M_SPEED[4] = {1.f, 1.35f, 0.95f, 0.7f};
+    static constexpr float M_POWER[4] = {1.f, 0.9f, 1.6f, 1.3f};
+    static constexpr float M_TAKE[4] = {1.f, 1.2f, 0.8f, 0.45f};     // الضرر المستلم
+    static constexpr float M_MELEE[4] = {1.f, 1.0f, 1.8f, 1.4f};
+    static constexpr float M_ATKCD[4] = {1.f, 0.6f, 1.15f, 1.35f};
+    static constexpr float M_DASHSP[4] = {420.f, 580.f, 500.f, 340.f};
+    static constexpr float M_DASHCD[4] = {3.f, 1.4f, 2.4f, 3.5f};
+    static constexpr float M_DASHDMG[4] = {1.f, 1.2f, 2.2f, 1.7f};
+    static constexpr float M_CD2[4] = {6.f, 3.5f, 5.f, 8.f};
+    static constexpr float M_CD3[4] = {14.f, 11.f, 14.f, 16.f};
+    float takeMul() const { return M_TAKE[morph] * (spinT > 0 ? 0.3f : 1.f); }
+    float baseR() const { return 11 + (level - 1) * 0.7f; }
+    float formR() const { return morph ? M_R[morph] * (1.f + (level - 1) * 0.04f) : baseR(); }
+    void setMorph(int m) {
+        if (m < 0 || m > 3 || (m > 0 && !(unlocked & (1 << (m - 1))))) return;
+        if (held >= 0 && held < (int)bodies.size()) { bodies[held].st = B_THROWN; } held = -1; heldArm = -1; spinT = 0;
+        morph = m; R = formR(); morphFlash = 0.8f; burst(pos, 30, 150, 0, 0.8f); shake = std::max(shake, 6.f); emit(SFX_LEVELUP);
+        static const char* const nm[4] = {"MONSTER", "EXPERIMENT FORM (slim): 1 blink 2 blade-storm 3 haste", "MUTANT FORM (muscle): 1 charge 2 mega-slam 3 rage", "EYE FORM (flying): jump = fly, 1 dash 2 SPIN-BLADES 3 overload"};
+        msg = nm[m]; msgT = 2.f;
+    }
+    void cycleMorph() {
+        if (!unlocked) return;
+        for (int k = 1; k <= 4; k++) { int m = (morph + k) % 4; if (m == 0 || (unlocked & (1 << (m - 1)))) { setMorph(m); return; } }
+    }
     float cdAtk = 0, atkT = 0; V2 atkDir = V2(1, 0);
     // العالم
     std::vector<Body> bodies;
@@ -194,10 +223,9 @@ struct World {
     // تقدم محفوظ + علم بأن الجولة الحالية سُجلت
     SaveData save; bool saveDirty = false, runRecorded = false;
     bool saveDirtyNow() { bool d = saveDirty; saveDirty = false; return d; }
-    int floorAt(float y) const {
-        int f = 0;
-        for (int i = 1; i < 4; i++) if (y > FR[i - 1] * (float)TILE) f = i;
-        return f;
+    int floorAt(float y) const {      // المنطقة (0 بحث، 1 مفاعل، 2 حيوي، 3 احتواء عميق) حسب العمق
+        int ty = (int)std::floor(y / TILE);
+        return ty < 32 ? 0 : ty < 64 ? 1 : ty < 97 ? 2 : 3;
     }
     int currentFloor() const { return floorAt(pos.y); }
 
@@ -238,66 +266,25 @@ struct World {
     void init() {
         std::memset(tiles, 0, sizeof(tiles));
         bodies.clear(); bullets.clear(); parts.clear(); limbs.clear();
-        fill(0, 0, MAPW - 1, 0, SOLID);
-        fill(0, 0, 0, MAPH - 1, SOLID);
-        fill(MAPW - 1, 0, MAPW - 1, MAPH - 1, SOLID);
-        for (int f = 0; f < 4; f++) fill(0, FR[f], MAPW - 1, FR[f] + 1, SOLID);
-        // فتحات الانتقال بين الطوابق: يمين، يسار، يمين (مسار متعرج)
-        const int gap[3] = {150, 10, 150};
-        for (int f = 0; f < 3; f++) fill(gap[f], FR[f], gap[f] + 8, FR[f] + 1, AIR);
-        // منصات (طابق، x0، x1، ارتفاع فوق الأرض)
-        const int plat[][4] = {
-            {0, 14, 26, 4}, {0, 40, 52, 6}, {0, 64, 76, 4}, {0, 88, 104, 6}, {0, 112, 124, 4},
-            {1, 120, 134, 4}, {1, 96, 110, 6}, {1, 70, 84, 4}, {1, 44, 58, 6}, {1, 24, 34, 4},
-            {2, 26, 38, 4}, {2, 52, 64, 6}, {2, 78, 92, 4}, {2, 104, 116, 6}, {2, 128, 140, 4},
-            {3, 120, 134, 4}, {3, 94, 108, 6}, {3, 66, 80, 4}, {3, 40, 52, 6}};
-        for (auto& p : plat) fill(p[1], FR[p[0]] - p[3], p[2], FR[p[0]] - p[3], SOLID);
-        // أعمدة معلقة من سقف كل طابق
-        const int pil[] = {30, 60, 90, 120};
-        for (int f = 0; f < 4; f++) { int c0 = f == 0 ? 1 : FR[f - 1] + 2; for (int x : pil) fill(x + f * 3, c0, x + f * 3 + 1, c0 + 2 + (x / 7 + f) % 3, SOLID); }
-        // جدار قابل للتفجير قبل منطقة الخروج (يحتاج برميلاً)
-        fill(24, FR[3] - 9, 25, FR[3] - 1, BREAK);
-
-        auto sp = [&](Kind k, int xt, int f, int dy = 0) { spawn(k, xt * (float)TILE + 8.f, (FR[f] - dy) * (float)TILE); };
-        auto fly = [&](Kind k, int xt, int f, int up = 70) { spawn(k, xt * (float)TILE + 8.f, FR[f] * (float)TILE - up); };
-        // ===== الطابق 1 (أعلى): أعداء صغار =====
-        for (int x = 14; x <= 140; x += 8) sp(HUMAN, x, 0);
-        sp(HUMAN, 20, 0, 4); sp(HUMAN, 46, 0, 6); sp(HUMAN, 70, 0, 4); sp(HUMAN, 95, 0, 6);
-        for (int x : {40, 70, 100, 128}) sp(SOLDIER, x, 0);
-        for (int x : {60, 95, 125}) fly(DRONE, x, 0, 80);
-        for (int x : {30, 84, 116}) sp(BARREL, x, 0);
-        // ===== الطابق 2 =====
-        for (int x : {120, 100, 80, 60, 40, 24}) sp(HUMAN, x, 1);
-        for (int x : {135, 110, 90, 65, 45}) sp(SOLDIER, x, 1);
-        for (int x : {100, 70, 40}) sp(SPIDER, x, 1);
-        for (int x : {115, 60}) sp(HEAVY, x, 1);
-        for (int x : {128, 86, 52, 30}) sp(BARREL, x, 1);
-        // ===== الطابق 3: زعيم متحوّر =====
-        for (int x : {30, 55, 80, 105}) sp(EXPERIMENT, x, 2);
-        for (int x : {65, 100, 130}) fly(EYE, x, 2, 80);
-        sp(MUTANT, 118, 2);
-        for (int x : {40, 75, 95}) sp(HUMAN, x, 2);
-        for (int x : {60, 125}) fly(DRONE, x, 2, 80);
-        for (int x : {20, 70, 110, 140}) sp(BARREL, x, 2);
-        // ===== الطابق 4 (أسفل): زعماء =====
-        sp(CONTAIN, 95, 3);
-        sp(ELITE, 12, 3);
-        for (int x : {120, 80}) sp(HEAVY, x, 3);
-        for (int x : {100, 130}) sp(SPIDER, x, 3);
-        for (int x : {60, 85}) sp(EXPERIMENT, x, 3);
-        for (int x : {110, 140}) sp(HUMAN, x, 3);
-        for (int x : {36, 40, 44, 70, 112, 140}) sp(BARREL, x, 3);
-
-        pos = V2(56.f, FR[0] * (float)TILE - 30.f); vel = V2();
+        // الخريطة من خطة المستوى (RLE): 0 هواء، 1 صلب، 2 سدّ سري قابل للتفجير
+        { int i = 0; for (int k = 0; k < NRLE; k++) { int n = LEVEL_RLE[k] >> 2, v = LEVEL_RLE[k] & 3; for (int q = 0; q < n && i < MAPW * MAPH; q++, i++) tiles[i / MAPW][i % MAPW] = (uint8_t)v; } }
+        for (int i = 0; i < NROOMS; i++) { roomLocked[i] = false; roomCleared[i] = ROOMS[i].type != 'C' && ROOMS[i].type != 'B'; roomT[i] = 0; roomN[i] = 0; }
+        for (int i = 0; i < NSPAWNS; i++) {
+            const SpawnDef& s = SPAWNS[i]; size_t n0 = bodies.size();
+            float x = s.x * (float)TILE + 8.f;
+            if (s.up > 0) spawn((Kind)s.kind, x, (s.y - 1) * (float)TILE - s.up); else spawn((Kind)s.kind, x, s.y * (float)TILE);
+            if (bodies.size() > n0) bodies.back().room = s.room;
+        }
+        pos = V2(5 * (float)TILE, 29 * (float)TILE - 20.f); vel = V2();
         R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
-        cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
+        unlocked = morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
         for (auto& tt : t) {
             tt.pinned = false; tt.cd = 0; tt.seg = 0;
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
         }
-        showMsg("ESCAPE! Descend through the lab - bosses guard the lower floors", 4.5f);
+        showMsg("ESCAPE! Fight through the lab - go deeper, find the exit", 4.5f);
     }
 
     // ---------- هندسة ----------
@@ -404,7 +391,7 @@ struct World {
         if (l < radius) {
             float f = 1.f - l / radius;
             vel += norm(d) * (power * 0.6f * f);
-            hp -= dmg * 0.4f * f; hurt = 0.25f;
+            hp -= dmg * 0.4f * f * takeMul(); hurt = 0.25f;
         }
     }
 
@@ -412,7 +399,7 @@ struct World {
         if (b.kind == BARREL) { b.alive = false; explode(b.pos, 62, 340, 38); return; }
         if (b.st != B_DEAD) {
             b.st = B_DEAD; burst(b.pos, info(b.kind).boss ? 40 : 10, info(b.kind).boss ? 140 : 90, 0, 0.8f);
-            if (info(b.kind).boss) { bossesDown++; emit(SFX_BOSS_DOWN); shake = 12; { msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Eat it for huge power"; msgT = 3.f; } }
+            if (info(b.kind).boss) { unlocked |= b.kind == ELITE ? 1 : b.kind == MUTANT ? 2 : 4;   /* 1 تجربة، 2 متحوّل، 4 عين */ bossesDown++; emit(SFX_BOSS_DOWN); shake = 12; { msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Form unlocked - press FORM (T)"; msgT = 3.f; } }
         }
         if (&b == (held >= 0 && held < (int)bodies.size() ? &bodies[held] : nullptr)) held = -1;
     }
@@ -463,7 +450,7 @@ struct World {
     void setLevel(int lv) {
         level = lv;
         emit(SFX_LEVELUP);
-        reach = 64 + (lv - 1) * 5; maxHp += 25; hp = maxHp; R = 11 + (lv - 1) * 0.7f;
+        reach = 64 + (lv - 1) * 5; maxHp += 25; hp = maxHp; R = formR();
         levelFlash = 1.5f;
         int want = lv >= 10 ? 6 : (lv >= 5 ? 5 : 4);
         for (; nT < want; nT++) { t[nT].pinned = false; t[nT].cd = 0; for (int j = 0; j <= Tentacle::N; j++) t[nT].p[j] = t[nT].q[j] = pos; }
@@ -478,10 +465,10 @@ struct World {
     }
     // الزعماء لا يُحملون إلا بعد إنهاكهم (صحتهم <= 30%)
     bool canGrab(const Body& b) const { return b.alive && b.st != B_HELD && (!info(b.kind).boss || b.hp <= b.maxHp * 0.3f); }
-    bool has(int ab) const { return level >= ab + 1; }   // 1:dash 2:shock 3:rage
+    bool has(int ab) const { return morph > 0 || level >= ab + 1; }   // 1:dash 2:shock 3:rage
 
-    float power() const { return (330.f + level * 22.f) * (rageT > 0 ? 1.6f : 1.f); }
-    float speedMul() const { return (1.f + 0.06f * (level - 1)) * (rageT > 0 ? 1.3f : 1.f); }
+    float power() const { return (330.f + level * 22.f) * (rageT > 0 ? 1.6f : 1.f) * M_POWER[morph]; }
+    float speedMul() const { return (1.f + 0.06f * (level - 1)) * (rageT > 0 ? 1.3f : 1.f) * M_SPEED[morph] * (hasteT > 0 ? 1.4f : 1.f); }
 
     // ---------- التحديث ----------
     void update(float dt, const Input& in) {
@@ -490,8 +477,9 @@ struct World {
         if (state != 0) { stepWorld(dt, V2()); return; }
         stepPlayer(dt, in);
         stepWorld(dt, V2());
+        stepRooms(dt);
         if (hp <= 0) { state = 1; emit(SFX_DEATH); endRun(false); showMsg("SPECIMEN LOST - tap to retry", 99); burst(pos, 30, 160, 0, 1.f); }
-        if (pos.x < EXIT_X && pos.y > (FR[3] - 6) * (float)TILE) { state = 2; emit(SFX_WIN); endRun(true); showMsg("YOU ESCAPED THE LAB!", 99); }
+        if (pos.x < 14 * (float)TILE && pos.y > 112 * (float)TILE && pos.y < 128 * (float)TILE) { state = 2; emit(SFX_WIN); endRun(true); showMsg("YOU ESCAPED THE LAB!", 99); }
     }
     // تسجيل نتيجة الجولة مرة واحدة في التقدم المحفوظ
     void endRun(bool won) {
@@ -510,10 +498,11 @@ struct World {
     }
 
     void stepPlayer(float dt, const Input& in) {
-        for (float* c : {&cdDash, &cdShock, &cdRage, &noPin, &throwLock, &hurt, &levelFlash, &rageT, &dashT, &cdAtk, &atkT})
+        for (float* c : {&cdDash, &cdShock, &cdRage, &noPin, &throwLock, &hurt, &levelFlash, &rageT, &dashT, &cdAtk, &atkT, &beamT, &hasteT, &morphFlash, &spinT})
             if (*c > 0) *c = std::max(0.f, *c - dt);
         if (msgT > 0) msgT -= dt;
         validateHeld();
+        if (morph > 0) noPin = std::max(noPin, 0.1f);   // الأشكال المتحوّلة بلا مجسات
         float ax = in.ax, ay = in.ay;
         if (std::fabs(ax) > 0.2f) facing = ax > 0 ? 1.f : -1.f;
         const float G = 700.f;
@@ -616,18 +605,24 @@ struct World {
             if (std::fabs(ax) < 0.15f) vel.x *= std::exp(-7.f * dt);
             if (gScale < 0.6f && std::fabs(ay) < 0.15f) vel.y *= std::exp(-5.f * dt);
         } else acc.x += ax * 260.f;
+        if (morph == 3) {      // شكل العين: يطير
+            acc = V2(ax * 650.f * speedMul(), std::fabs(ay) > 0.15f ? ay * 650.f : 25.f);
+            vel *= std::exp(-1.7f * dt);
+        }
         vel += acc * dt;
-        if (supported) vel.x = clampf(vel.x, -spd * 1.25f, spd * 1.25f);
+        if (morph == 3) { float sp = len(vel), mxs = 170.f * speedMul(); if (sp > mxs && dashT <= 0) vel = vel * (mxs / sp); }
+        else if (supported) vel.x = clampf(vel.x, -spd * 1.25f, spd * 1.25f);
 
         // --- قفز ---
-        if (in.jump && (pinsCount > 0 || onGround)) {
+        if (in.jump && morph == 3) { vel.y = std::min(vel.y, -190.f); burst(pos + V2(0, R), 4, 40, 2, 0.3f); emit(SFX_JUMP); noPin = 0.2f; for (auto& tt : t) tt.pinned = false; }
+        else if (in.jump && (pinsCount > 0 || onGround)) {
             vel.y = -250.f - 10.f * level; vel.x += ax * 40.f; noPin = 0.18f;
             for (auto& tt : t) tt.pinned = false;
             burst(pos + V2(0, R), 6, 50, 2, 0.5f);
             emit(SFX_JUMP);
         }
         // --- حمل/رمي ---
-        if (in.grab) {
+        if (in.grab && morph == 0) {
             if (held < 0 && throwLock <= 0) {
                 int best = -1; float bd = reach * 0.85f;
                 for (int i = 0; i < (int)bodies.size(); i++) {
@@ -672,26 +667,38 @@ struct World {
         // --- قدرات ---
         if (in.ab1 && has(1) && cdDash <= 0) {
             V2 d = norm(V2(ax, ay)); if (len(d) < 0.3f) d = V2(facing, -0.1f);
-            vel = d * 420.f; noPin = 0.22f; cdDash = maxDash; dashT = 0.28f; burst(pos, 10, 90, 2, 0.4f);
+            vel = d * M_DASHSP[morph]; noPin = 0.22f; cdDash = morph ? M_DASHCD[morph] : maxDash; dashT = 0.28f; burst(pos, 10, 90, 2, 0.4f);
         }
-        if (in.ab2 && has(2) && cdShock <= 0) {
-            cdShock = maxShock; shake = 7; burst(pos + V2(0, R), 30, 150, 1, 0.5f);
+        if (in.morph) cycleMorph();
+        if (in.ab2 && has(2) && cdShock <= 0 && morph == 1) {          // عاصفة الشفرات: دوران يقطع كل ما حولك
+            cdShock = M_CD2[1]; shake = 5; atkT = 0.3f; atkDir = V2(facing, 0); burst(pos, 28, 170, 2, 0.5f);
+            for (auto& b : bodies) if (b.alive && b.st != B_HELD && b.st != B_DEAD && len(b.pos - pos) < 82.f + b.r) {
+                V2 n = norm(b.pos - pos); if (b.kind == BARREL) { b.vel += n * 260.f; continue; }
+                damageBody(b, 20.f + level * 3.f, n, 330.f); if (b.alive && !info(b.kind).boss) { b.st = B_THROWN; b.vel += n * 200.f + V2(0, -90); b.angVel = rng.r(-9, 9); }
+            }
+        } else if (in.ab2 && has(2) && cdShock <= 0 && morph == 3) {    // دوران الشفرات: مجسات العين الحادة تدور وتقتل كل من يقترب
+            cdShock = M_CD2[3]; spinT = 2.6f; shake = 5; burst(pos, 20, 150, 2, 0.5f);
+        } else if (in.ab2 && has(2) && cdShock <= 0) {
+            cdShock = morph == 2 ? M_CD2[2] : maxShock; float WR = morph == 2 ? 170.f : 110.f, WD = morph == 2 ? 2.2f : 1.f; shake = 7; burst(pos + V2(0, R), 30, 150, 1, 0.5f);
+            { int px = (int)(pos.x / TILE), py = (int)(pos.y / TILE);
+              for (int yy = py - 6; yy <= py + 6; yy++) for (int xx = px - 6; xx <= px + 6; xx++)
+                  if (xx >= 0 && xx < MAPW && yy >= 0 && yy < MAPH && tiles[yy][xx] == BREAK && len(V2(xx * 16.f + 8, yy * 16.f + 8) - pos) < 100.f) { tiles[yy][xx] = AIR; burst(V2(xx * 16.f + 8, yy * 16.f + 8), 3, 90, 1, 0.5f); } }
             for (auto& b : bodies) if (b.alive && b.st != B_HELD) {
                 V2 d = b.pos - pos; float l = len(d);
-                if (l < 110) {
-                    float f = 1.f - l / 110.f;
+                if (l < WR) {
+                    float f = 1.f - l / WR;
                     b.vel += norm(d) * (260.f * f + 60) + V2(0, -150 * f);
-                    b.st = B_THROWN; b.angVel = rng.r(-10, 10); damageBody(b, 9 * f, norm(d), 230.f * f);
+                    b.st = B_THROWN; b.angVel = rng.r(-10, 10); damageBody(b, 9 * f * WD, norm(d), 230.f * f * WD);
                 }
             }
         }
         if (in.atk && cdAtk <= 0 && held < 0) {
-            cdAtk = 0.38f; atkT = 0.2f;
+            cdAtk = 0.38f * M_ATKCD[morph] * (hasteT > 0 ? 0.6f : 1.f); atkT = 0.2f;
             V2 dir = (aimOn && len(aim - pos) > 6.f) ? norm(aim - pos) : (len(V2(ax, ay)) > 0.3f ? norm(V2(ax, ay)) : V2(facing, -0.1f));
             if (std::fabs(dir.x) > 0.2f) facing = dir.x > 0 ? 1.f : -1.f;
             atkDir = dir;
             V2 c0 = pos + dir * (R + 18.f); float rad = 28.f + level * 2.f; bool hit = false;
-            float rf = rageT > 0 ? 1.4f : 1.f;
+            float rf = (rageT > 0 ? 1.4f : 1.f) * M_MELEE[morph];
             for (auto& b : bodies) if (b.alive && b.st != B_HELD && (len(b.pos - c0) < rad + b.r || len(b.pos - pos) < R + b.r + 12.f)) {
                 V2 n = norm(b.pos - pos);
                 if (b.kind == BARREL) { b.vel += n * 220.f + V2(0, -60); continue; }
@@ -703,7 +710,20 @@ struct World {
             }
             if (hit) { shake = std::max(shake, 4.f); emit(SFX_HIT); }
         }
-        if (in.ab3 && has(3) && cdRage <= 0) { cdRage = maxRage; rageT = rageDur; showMsg("RAGE!", 1.0f); }
+        if (in.ab3 && has(3) && cdRage <= 0) {
+            if (morph == 1) { cdRage = M_CD3[1]; hasteT = 5.f; showMsg("HASTE!", 1.0f); }
+            else if (morph == 3) { cdRage = M_CD3[3]; explode(pos, 130.f, 420.f, 46.f); showMsg("OVERLOAD!", 1.0f); }
+            else { cdRage = morph == 2 ? M_CD3[2] : maxRage; rageT = rageDur; showMsg("RAGE!", 1.0f); }
+        }
+        if (beamT > 0) {   // الشعاع: ضرر مستمر على طول الخط
+            V2 a0 = pos + beamDir * (R + 4.f), a1 = pos + beamDir * 270.f;
+            for (auto& b : bodies) if (b.alive && b.st != B_HELD && b.st != B_DEAD) {
+                V2 ab = a1 - a0; float tt = clampf(dot(b.pos - a0, ab) / dot(ab, ab), 0.f, 1.f); V2 pc = a0 + ab * tt;
+                if (len(b.pos - pc) < b.r + 7.f) { if (b.kind == BARREL) b.hp -= 80.f * dt; else damageBody(b, 85.f * dt, beamDir, 40.f); }
+            }
+            for (int k = 0; k < 17; k++) { V2 p = a0 + (a1 - a0) * (k / 16.f); int tx = (int)(p.x / TILE), ty = (int)(p.y / TILE);
+                if (tx >= 0 && ty >= 0 && tx < MAPW && ty < MAPH && tiles[ty][tx] == BREAK) { tiles[ty][tx] = AIR; burst(p, 4, 90, 1, 0.5f); } }
+        }
 
         // --- تكامل الجسم ---
         V2 n; bool gr = false;
@@ -717,7 +737,7 @@ struct World {
         onGround = gr;
         if (landSquash > 0) landSquash = std::max(0.f, landSquash - dt * 4.f);
         stepPhase += std::fabs(vel.x) * dt * 0.08f;
-        if (imp > 330) { hp -= (imp - 330) * 0.05f; hurt = 0.2f; emit(SFX_HURT); }
+        if (imp > 330) { hp -= (imp - 330) * 0.05f * takeMul(); hurt = 0.2f; emit(SFX_HURT); }
     }
     V2 rootPos() const { return pos + V2(-facing * R * 0.3f, -R * 0.45f); }
     int form() const { return level >= 10 ? 2 : (level >= 5 ? 1 : 0); }
@@ -875,30 +895,26 @@ struct World {
                 }
             } else { b.phase = 0; wanderWant(b, dt, 12.f, want); walkStep(b, want, dt); }
             break;
-        case CONTAIN:
-            b.vel.x *= std::exp(-8.f * dt);
-            if (aware && b.t1 <= 0) {
-                b.t1 = rng.r(3.2f, 4.5f);
-                burst(b.pos, 14, 100, 2, 0.5f);
-                for (int q = 0; q < 14; q++) {
-                    float off = ((q & 1) ? 1 : -1) * (30.f + 17.f * (q / 2)) * (dist > 20 ? 1.f : 0.f);
-                    V2 p(pos.x + off + rng.r(-6, 6), b.pos.y);
-                    bool free = !solidPx(p) && !solidPx(p + V2(b.r, 0)) && !solidPx(p - V2(b.r, 0)) && !solidPx(p - V2(0, b.r)) && solidPx(p + V2(0, b.r + 2.f));
-                    if (free && lineClear(p, pos)) { b.pos = p; b.vel = V2(); break; }
-                }
-                burst(b.pos, 14, 100, 2, 0.5f);
-                b.shots = 5; b.t2 = 0.3f;
+        case CONTAIN: {          // عين المتحكّم: تحلّق فوقك وتطلق مراوح رصاص وتنقضّ
+            float side = (b.home.x > pos.x) ? 1.f : -1.f;
+            V2 tg = aware ? pos + V2(side * 140.f, -80.f + std::sin(time * 1.7f) * 30.f) : b.home + V2(std::sin(time * 0.8f) * 40.f, std::sin(time * 1.3f) * 10.f);
+            if (aware && b.phase == 1) { tg = pos; if (b.t2 <= 0) b.phase = 0; }       // انقضاض
+            b.vel += (tg - b.pos) * ((b.phase == 1 ? 3.2f : 1.4f) * dt); b.vel *= std::exp(-1.5f * dt);
+            if (aware && b.phase == 0 && b.t1 <= 0) { b.t1 = rng.r(5.f, 7.f); b.phase = 1; b.t2 = 0.9f; b.flash = 0.2f; }
+            if (aware && b.shootT <= 0 && canShoot(b)) {
+                b.shootT = 2.0f; int n = 3 + (b.hp < b.maxHp * 0.5f ? 4 : 0);
+                for (int k = -n / 2; k <= n / 2; k++) shoot(b, norm(d), 150.f, 5.f, k * 0.26f);
             }
-            if (b.shots > 0 && b.t2 <= 0) { b.t2 = 0.07f; b.shots = 0; for (int k = -3; k <= 3; k++) shoot(b, norm(pos - b.pos), 140.f, 5.f, k * 0.24f); }
-            break;
+            if (b.phase == 1 && dist < b.r + R + 6.f && b.hitCd <= 0 && state == 0) { hp -= 14.f * takeMul(); hurt = 0.25f; b.hitCd = 0.8f; vel += norm(d) * 200.f; shake = std::max(shake, 5.f); emit(SFX_HURT); }
+        } break;
         case ELITE:
             if (aware) {
-                want = (dist > 48 ? b.face : 0.f) * 36.f;
+                want = (dist > 40 ? b.face : 0.f) * 78.f;
                 if (b.shootT <= 0 && canShoot(b)) { b.shootT = 2.4f; b.shots = 4; b.t2 = 0.f; }
                 if (b.shots > 0 && b.t2 <= 0) { shoot(b, norm(d), 230.f, 7.f, rng.r(-.07f, .07f)); b.shots--; b.t2 = 0.14f; }
                 if (b.t1 <= 0 && dist < 72) {                      // ضربة أرضية
                     b.t1 = 2.8f; shake = std::max(shake, 9.f); burst(b.pos + V2(0, b.r), 24, 140, 1, 0.5f);
-                    if (onGround && dist < 90) { vel.y = -230.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 160.f; hp -= 12.f; hurt = 0.3f; emit(SFX_HURT); }
+                    if (onGround && dist < 90) { vel.y = -230.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 160.f; hp -= 12.f * takeMul(); hurt = 0.3f; emit(SFX_HURT); }
                 }
             } else wanderWant(b, dt, 12.f, want);
             walkStep(b, want, dt);
@@ -909,10 +925,57 @@ struct World {
         // ضرر الاحتكاك بالوحش
         if (K.melee > 0 && state == 0 && b.hitCd <= 0 && dist < b.r + R + 2.f && !(b.kind == MUTANT && b.stun > 0)) {
             float dmg = K.melee * (b.kind == MUTANT && b.phase == 2 ? 1.5f : 1.f) * (rageT > 0 ? 0.6f : 1.f);
-            hp -= dmg; hurt = 0.25f; b.hitCd = 0.7f; shake = std::max(shake, 3.f);
+            hp -= dmg * takeMul(); hurt = 0.25f; b.hitCd = 0.7f; shake = std::max(shake, 3.f);
             V2 n = norm(d); vel += n * (b.kind == MUTANT || b.kind == ELITE ? 240.f : 120.f) + V2(0, -90.f);
             burst(pos, 5, 70, 0, 0.35f);
         }
+    }
+
+    // ---------- الغرف: قفل الأعداء وأبواب الاشتباك ----------
+    int roomAt(V2 p) const {
+        int tx = (int)std::floor(p.x / TILE), ty = (int)std::floor(p.y / TILE);
+        for (int i = 0; i < NROOMS; i++) if (tx >= ROOMS[i].x0 && tx <= ROOMS[i].x1 && ty >= ROOMS[i].y0 && ty <= ROOMS[i].y1) return i;
+        return -1;
+    }
+    void setDoors(int room, uint8_t v) {
+        for (int i = 0; i < NDOORS; i++) if (DOORS[i].room == room) fill(DOORS[i].x, DOORS[i].y0, DOORS[i].x, DOORS[i].y1, v);
+        for (int i = 0; i < NSEALS; i++) if (SEALS[i].room == room) fill(SEALS[i].x0, SEALS[i].y, SEALS[i].x1, SEALS[i].y, v);
+    }
+    int roomFoes(int room, bool bossOnly) const {
+        int n = 0;
+        for (auto& b : bodies) if (b.alive && b.room == room && b.st != B_DEAD && b.kind != BARREL && (!bossOnly || info(b.kind).boss)) n++;
+        return n;
+    }
+    void stepRooms(float dt) {
+        curRoom = roomAt(pos);
+        for (int i = 0; i < NROOMS; i++) {
+            char ty = ROOMS[i].type; if (ty != 'C' && ty != 'B') continue;
+            if (roomCleared[i]) continue;
+            const RoomDef& r = ROOMS[i];
+            if (!roomLocked[i]) {
+                int tx = (int)(pos.x / TILE), ty2 = (int)(pos.y / TILE);
+                if (tx >= r.x0 + 3 && tx <= r.x1 - 3 && ty2 >= r.y0 && ty2 <= r.y1) {
+                    roomLocked[i] = true; roomT[i] = 0; roomN[i] = roomFoes(i, false); setDoors(i, DOOR);
+                    shake = std::max(shake, 4.f); emit(SFX_HURT);
+                    showMsg(ty == 'B' ? "SEALED - defeat the boss!" : "SEALED - clear the room!", 2.5f);
+                }
+            } else {
+                roomT[i] += dt;
+                int left = ty == 'B' ? roomFoes(i, true) : roomFoes(i, false);
+                bool done = left == 0 || (ty == 'C' && (left <= roomN[i] / 5 || roomT[i] > 90.f));
+                if (done) { roomLocked[i] = false; roomCleared[i] = true; setDoors(i, AIR); showMsg("DOORS OPEN", 2.f); }
+            }
+        }
+    }
+    // حبس الأعداء داخل غرفهم (لا يخرجون من الأبواب ولا الفتحات)
+    void leash(Body& b) {
+        if (b.room < 0 || b.st == B_HELD) return;
+        const RoomDef& r = ROOMS[b.room];
+        float x0 = r.x0 * (float)TILE + b.r, x1 = (r.x1 + 1) * (float)TILE - b.r, y0 = r.y0 * (float)TILE + b.r, y1 = (r.y1 + 1) * (float)TILE - b.r;
+        if (b.pos.x < x0) { b.pos.x = x0; if (b.vel.x < 0) b.vel.x = 0; b.dirx = 1; }
+        if (b.pos.x > x1) { b.pos.x = x1; if (b.vel.x > 0) b.vel.x = 0; b.dirx = -1; }
+        if (b.pos.y < y0) { b.pos.y = y0; if (b.vel.y < 0) b.vel.y = 0; }
+        if (b.pos.y > y1) { b.pos.y = y1; if (b.vel.y > 0) b.vel.y = 0; }
     }
 
     void stepWorld(float dt, V2) {
@@ -986,10 +1049,21 @@ struct World {
                 }
             }
         }
+        // دوران العين: الشفرات تقتل الأعداء العاديين فوراً وتنهك الزعماء
+        if (spinT > 0) {
+            spinAng += dt * 26.f; float rad = R + 24.f;
+            for (auto& b : bodies) if (b.alive && b.st != B_DEAD && b.st != B_HELD && len(b.pos - pos) < b.r + rad) {
+                V2 n = norm(b.pos - pos); bool bs = info(b.kind).boss;
+                if (b.kind == BARREL) { b.hp -= 60.f * dt; b.vel += n * 200.f * dt; continue; }
+                if (bs) { damageBody(b, 95.f * dt, n, 60.f); b.vel += n * 120.f * dt; if (b.flash <= 0) b.flash = 0.06f; }
+                else { damageBody(b, 999.f, n, 260.f); if (b.alive) { b.st = B_THROWN; b.vel += n * 260.f; } }
+                if (rng.r(0, 1) < 0.5f) burst(b.pos, 3, 90, 0, 0.3f);
+            }
+        }
         // اندفاع الوحش يصدم الأعداء ويؤذيهم
         if (dashT > 0) for (auto& b : bodies) if (b.alive && b.st != B_HELD && b.st != B_DEAD && len(b.pos - pos) < b.r + R + 5.f) {
             V2 n = norm(b.pos - pos);
-            if (b.kind != BARREL) { damageBody(b, 22.f + level * 2.f, n, 300.f); if (b.alive && !info(b.kind).boss) { b.st = B_THROWN; b.vel += n * 260.f + V2(0, -80.f); b.angVel = rng.r(-9, 9); } }
+            if (b.kind != BARREL) { damageBody(b, (22.f + level * 2.f) * M_DASHDMG[morph], n, 300.f); if (b.alive && !info(b.kind).boss) { b.st = B_THROWN; b.vel += n * 260.f + V2(0, -80.f); b.angVel = rng.r(-9, 9); } }
             else b.vel += n * 300.f;
             burst(b.pos, 6, 90, 0, 0.4f); shake = std::max(shake, 3.f);
             if (info(b.kind).boss) { vel = n * -140.f; dashT = 0; }
@@ -1006,7 +1080,7 @@ struct World {
             }
         }
         // تصحيح نهائي: الدفع بين الأجسام وبالوحش قد يدخلها في الجدار
-        for (auto& b : bodies) if (b.alive && b.st != B_HELD) { V2 n; bool gg = false; collideCircle(b.pos, b.vel, b.r, 0.f, &n, &gg); if (gg) b.grounded = 0.1f; }
+        for (auto& b : bodies) if (b.alive && b.st != B_HELD) { leash(b); V2 n; bool gg = false; collideCircle(b.pos, b.vel, b.r, 0.f, &n, &gg); if (gg) b.grounded = 0.1f; }
         // الأطراف المفصولة: أجسام صغيرة ترتد وتستقر على الأرض
         for (auto& l : limbs) {
             l.age += dt; l.v.y += G * dt;
@@ -1021,7 +1095,7 @@ struct World {
             bl.p += bl.v * dt; bl.life -= dt;
             bool rm = bl.life <= 0 || solidPx(bl.p);
             if (!rm && state == 0 && len(bl.p - pos) < R + 2) {
-                hp -= bl.dmg * (rageT > 0 ? 0.5f : 1.f); hurt = 0.2f; rm = true; burst(bl.p, 5, 70, 0, 0.4f); emit(SFX_HURT);
+                hp -= bl.dmg * (rageT > 0 ? 0.5f : 1.f) * takeMul(); hurt = 0.2f; rm = true; burst(bl.p, 5, 70, 0, 0.4f); emit(SFX_HURT);
             }
             if (rm) { if (solidPx(bl.p)) burst(bl.p, 3, 50, 1, 0.25f); bullets[i] = bullets.back(); bullets.pop_back(); }
             else i++;

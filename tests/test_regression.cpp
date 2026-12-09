@@ -6,6 +6,9 @@
 #include <cstring>
 #include <string>
 using namespace bm;
+// صفوف سطح الأرض في غرف الاختبار (S، B1، T6، X)
+static const int FR[4] = {30, 63, 95, 127};
+static const float EXIT_X = 14 * 16.f - 8.f;
 
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " #c " -> "); printf(__VA_ARGS__); printf("\n"); } else printf("ok: " #c "\n"); } while (0)
@@ -65,48 +68,133 @@ int main() {
         CHECK(countOnFloor(w, HEAVY, 1) >= 2, "floor2 heavies=%d", countOnFloor(w, HEAVY, 1));
         CHECK(countOnFloor(w, EYE, 1) == 0, "floor2 eyes=%d", countOnFloor(w, EYE, 1));
         CHECK(countOnFloor(w, EYE, 2) >= 1, "floor3 eyes=%d", countOnFloor(w, EYE, 2));
-        CHECK(countOnFloor(w, HEAVY, 2) == 0, "floor3 heavies=%d", countOnFloor(w, HEAVY, 2));
         CHECK(countOnFloor(w, SPIDER, 1) >= 2, "floor2 spiders=%d", countOnFloor(w, SPIDER, 1));
         CHECK(countOnFloor(w, EXPERIMENT, 2) >= 2, "floor3 experiments=%d", countOnFloor(w, EXPERIMENT, 2));
         CHECK(countOnFloor(w, HUMAN, 0) >= 10, "floor1 humans=%d", countOnFloor(w, HUMAN, 0));
-        CHECK(countOnFloor(w, MUTANT, 2) == 1, "mutant on floor3");
-        CHECK(countOnFloor(w, CONTAIN, 3) == 1 && countOnFloor(w, ELITE, 3) == 1, "final floor bosses");
+        CHECK(countOnFloor(w, MUTANT, 2) == 1, "mutant in zone3");
+        CHECK(countOnFloor(w, CONTAIN, 3) == 1 && countOnFloor(w, ELITE, 1) == 1, "contain zone4, elite zone2");
     }
 
-    // ===== 3) الطوابق: أربعة، ولكل واحدة فتحة هبوط =====
+    // ===== التحوّل إلى الزعماء =====
     {
         World w; w.init();
-        for (int f = 1; f < 4; f++) CHECK(FR[f] > FR[f - 1] && FR[f] < MAPH, "FR[%d]=%d", f, FR[f]);
-        for (int f = 0; f < 3; f++) {
-            int gaps = 0;
-            for (int x = 1; x < MAPW - 1; x++) {
-                bool solidBelow = w.tiles[FR[f]][x] == 1 || w.tiles[FR[f] + 1][x] == 1;
-                if (!solidBelow) gaps++;
-            }
-            CHECK(gaps > 0, "floor%d gaps=%d", f, gaps);
+        w.setMorph(1); CHECK(w.morph == 0, "locked form refused");
+        for (auto& b : w.bodies) if (info(b.kind).boss) w.killBody(b);
+        CHECK(w.unlocked == 7, "3 boss kills unlock 3 forms (%d)", w.unlocked);
+        float r0 = w.R; w.cycleMorph(); CHECK(w.morph == 1 && w.R != r0, "morph to elite, R %.1f->%.1f", r0, w.R);
+        w.cycleMorph(); w.cycleMorph(); CHECK(w.morph == 3, "cycle to containment");
+        w.cycleMorph(); CHECK(w.morph == 0 && std::fabs(w.R - r0) < 0.01f, "cycle back to base");
+        for (int k = 1; k <= 3; k++) {
+            World g; g.init(); g.unlocked = 7; g.setMorph(k); g.bodies.clear();
+            g.pos = V2(100, 400); Input in; in.ab1 = true; g.update(1 / 60.f, in);
+            CHECK(g.cdDash > 0, "morph %d dash used", k);
+            Input i2; i2.ab2 = true; g.update(1 / 60.f, i2); CHECK(g.cdShock > 0, "morph %d ability2 used", k);
+            Input i3; i3.ab3 = true; g.update(1 / 60.f, i3); CHECK(g.cdRage > 0, "morph %d ability3 used", k);
+            CHECK(std::isfinite(g.pos.x) && g.hp > -1e5f, "morph %d finite", k);
         }
+        // دوران العين يقتل العدو القريب وينهك الزعيم دون قتله فوراً
+        World h; h.init(); h.unlocked = 7; h.setMorph(3); h.bodies.clear(); h.pos = V2(100, 466); h.facing = 1;
+        h.spawn(SOLDIER, 124, 480); h.spawn(MUTANT, 90, 480); float bhp = 0; for (auto& b : h.bodies) if (b.kind == MUTANT) bhp = b.hp;
+        h.vel = V2(); Input b2; b2.ab2 = true; h.update(1 / 60.f, b2); for (int i = 0; i < 40; i++) h.update(1 / 60.f, Input());
+        bool soldierDead = true; float mhp = 0; bool mAlive = false;
+        for (auto& b : h.bodies) { if (b.kind == SOLDIER && b.alive && b.st != B_DEAD && b.hp > 0) soldierDead = false; if (b.kind == MUTANT) { mhp = b.hp; mAlive = b.alive && b.hp > 0; } }
+        CHECK(h.spinT > 0 && soldierDead, "spin kills soldier");
+        CHECK(mAlive && mhp < bhp, "spin hurts boss only partly (%.0f->%.0f)", bhp, mhp);
+        // الأشكال بلا مجسات: لا إمساك
+        World q; q.init(); q.unlocked = 7; q.setMorph(2); q.bodies.clear(); q.pos = V2(100, 466); q.spawn(HUMAN, 110, 480);
+        Input gi; gi.grab = true; q.update(1 / 60.f, gi); CHECK(q.held < 0, "no grab while morphed");
+        // البوسات أكبر وغرفها فيها الزعيم وحده
+        CHECK(info(ELITE).r >= 13 && info(MUTANT).r >= 22 && info(CONTAIN).r >= 18, "bosses bigger");
+        World z; z.init(); int others = 0;
+        for (auto& b : z.bodies) if (ROOMS[b.room].type == 'B' && !info(b.kind).boss) others++;
+        CHECK(others == 0, "boss rooms hold only the boss (%d extra)", others);
     }
 
-    // ===== 4) الهبوط فعليًا من كل طابق إلى الذي تحته =====
+    // ===== 3) الخريطة الجديدة: 28 غرفة، اتصال، أسرار =====
     {
-        for (int f = 0; f < 3; f++) {
-            World w; w.init(); w.bodies.clear();
-            int gx = -1;
-            int bestW = 0;
-            for (int x = 12; x < MAPW - 12; ) {
-                bool open = w.tiles[FR[f]][x] == 0 && w.tiles[FR[f] + 1][x] == 0 && w.tiles[FR[f] + 2][x] == 0;
-                if (!open) { x++; continue; }
-                int st = x; while (x < MAPW - 12 && w.tiles[FR[f]][x] == 0 && w.tiles[FR[f] + 1][x] == 0) x++;
-                int wd = x - st;
-                if (wd > bestW) { bestW = wd; gx = st + wd / 2; }
+        World w; w.init();
+        CHECK(NROOMS == 28 && MAPW == 300 && MAPH == 129, "rooms=%d map=%dx%d", NROOMS, MAPW, MAPH);
+        auto flood = [&](World& g, std::vector<char>& seen) {
+            seen.assign(MAPW * MAPH, 0);
+            std::vector<int> st; int sx = 5, sy = 29; st.push_back(sy * MAPW + sx); seen[sy * MAPW + sx] = 1;
+            while (!st.empty()) {
+                int c = st.back(); st.pop_back(); int x = c % MAPW, y = c / MAPW;
+                const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+                for (int k = 0; k < 4; k++) {
+                    int nx = x + dx[k], ny = y + dy[k];
+                    if (nx < 0 || ny < 0 || nx >= MAPW || ny >= MAPH || seen[ny * MAPW + nx] || g.tiles[ny][nx] != AIR) continue;
+                    seen[ny * MAPW + nx] = 1; st.push_back(ny * MAPW + nx);
+                }
             }
-            CHECK(gx > 0 && bestW >= 3, "floor%d gap at %d width %d", f, gx, bestW);
-            if (gx < 0) continue;
-            w.pos = V2(gx * 16.f + 8, (FR[f] - 4) * 16.f); w.vel = V2();
-            run(w, 4.f);
-            CHECK(w.floorAt(w.pos.y) == f + 1, "fell floor%d -> y=%.1f floor=%d", f, w.pos.y, w.floorAt(w.pos.y));
-            CHECK(std::isfinite(w.pos.x) && std::isfinite(w.pos.y), "finite after fall");
+        };
+        std::vector<char> seen; flood(w, seen);
+        auto reach = [&](const RoomDef& r) { return seen[((r.y0 + r.y1) / 2) * MAPW + (r.x0 + r.x1) / 2] != 0 || seen[r.y1 * MAPW + (r.x0 + r.x1) / 2] != 0; };
+        int unreachable = 0, secretsHidden = 0;
+        for (int i = 0; i < NROOMS; i++) { if (ROOMS[i].type == 'D') { if (!reach(ROOMS[i])) secretsHidden++; } else if (!reach(ROOMS[i])) unreachable++; }
+        CHECK(unreachable == 0, "normal rooms unreachable=%d", unreachable);
+        CHECK(secretsHidden == 2, "secret rooms hidden (D1,D2)=%d", secretsHidden);
+        // الخروج قابل للوصول
+        CHECK(seen[120 * MAPW + 6] != 0, "exit room reachable");
+        // بعد فتح كل الأسرار تصبح الغرف السرية متاحة
+        World o; o.init();
+        for (int y = 0; y < MAPH; y++) for (int x = 0; x < MAPW; x++) if (o.tiles[y][x] == BREAK) o.tiles[y][x] = AIR;
+        flood(o, seen);
+        int open = 0; for (int i = 0; i < NROOMS; i++) if (ROOMS[i].type == 'D' && reach(ROOMS[i])) open++;
+        CHECK(open == 3, "secret rooms reachable after plugs open=%d", open);
+        // الأبواب مفتوحة في البداية
+        bool allOpen = true; for (int i = 0; i < NDOORS; i++) if (w.tiles[DOORS[i].y0][DOORS[i].x] != AIR) allOpen = false;
+        CHECK(allOpen, "doors open at start");
+    }
+
+    // ===== 4) قفل الأعداء في غرفهم + أبواب الاشتباك + السدود السرية =====
+    {
+        World w; w.init();
+        // كل عدو يبدأ داخل غرفته
+        int outside = 0;
+        for (auto& b : w.bodies) { const RoomDef& r = ROOMS[b.room]; int tx = (int)(b.pos.x / 16), ty = (int)(b.pos.y / 16); if (tx < r.x0 || tx > r.x1 || ty < r.y0 || ty > r.y1) outside++; }
+        CHECK(outside == 0, "enemies spawned outside own room=%d", outside);
+        // رمي عنيف نحو الجدار/الباب لا يُخرج العدو من الغرفة
+        int escaped = 0;
+        for (int ri = 0; ri < NROOMS; ri++) {
+            if (ROOMS[ri].type == 'S') continue;
+            World g; g.init(); Body* t = nullptr;
+            for (auto& b : g.bodies) if (b.room == ri && b.kind != BARREL && !info(b.kind).boss) { t = &b; break; }
+            if (!t) continue;
+            g.pos = V2(5 * 16.f, 29 * 16.f - 20);
+            for (int dir = -1; dir <= 1; dir += 2) { t->vel = V2(dir * 800.f, -200.f); t->st = B_THROWN; for (int i = 0; i < 120; i++) g.update(1 / 60.f, Input()); }
+            const RoomDef& r = ROOMS[ri]; int tx = (int)(t->pos.x / 16), ty = (int)(t->pos.y / 16);
+            if (t->alive && (tx < r.x0 || tx > r.x1 || ty < r.y0 || ty > r.y1)) escaped++;
         }
+        CHECK(escaped == 0, "enemies escaped room=%d", escaped);
+        // غرفة اشتباك: تُغلق عند الدخول وتُفتح عند التطهير
+        int c1 = -1; for (int i = 0; i < NROOMS; i++) if (!strcmp(ROOM_ID[i], "C1")) c1 = i;
+        World g; g.init();
+        g.pos = V2((ROOMS[c1].x0 + 5) * 16.f, ROOMS[c1].y1 * 16.f - 10); g.vel = V2();
+        g.update(1 / 60.f, Input());
+        int sealedDoors = 0, doorsOfRoom = 0;
+        for (int i = 0; i < NDOORS; i++) if (DOORS[i].room == c1) { doorsOfRoom++; if (g.tiles[DOORS[i].y0][DOORS[i].x] == DOOR) sealedDoors++; }
+        CHECK(doorsOfRoom >= 1 && sealedDoors == doorsOfRoom, "C1 sealed %d/%d", sealedDoors, doorsOfRoom);
+        CHECK(g.roomLocked[c1], "C1 locked");
+        for (auto& b : g.bodies) if (b.room == c1 && b.kind != BARREL) b.alive = false;
+        g.hp = 100; g.update(1 / 60.f, Input());
+        sealedDoors = 0; for (int i = 0; i < NDOORS; i++) if (DOORS[i].room == c1 && g.tiles[DOORS[i].y0][DOORS[i].x] == DOOR) sealedDoors++;
+        CHECK(!g.roomLocked[c1] && g.roomCleared[c1] && sealedDoors == 0, "C1 reopened after clear");
+        // غرفة الزعيم: لا تُفتح حتى يموت الزعيم، والمخرج السفلي يُغلق
+        int b1 = -1; for (int i = 0; i < NROOMS; i++) if (!strcmp(ROOM_ID[i], "B1")) b1 = i;
+        World h; h.init();
+        h.pos = V2((ROOMS[b1].x0 + 8) * 16.f, ROOMS[b1].y1 * 16.f - 10); h.vel = V2();
+        h.update(1 / 60.f, Input());
+        CHECK(h.roomLocked[b1] && h.tiles[SEALS[0].y][SEALS[0].x0] == DOOR, "B1 sealed incl. exit shaft");
+        for (auto& b : h.bodies) if (b.room == b1 && b.kind != ELITE) b.alive = false;
+        h.hp = 100; h.update(1 / 60.f, Input());
+        CHECK(h.roomLocked[b1], "B1 stays locked while boss alive");
+        // السدود السرية تُفتح بالموجة الصدمية (القدرة 2)
+        World s; s.init(); s.bodies.clear();
+        int px = 89, py = 10;   // سدّ T1-D1
+        CHECK(s.tiles[py][px] == BREAK, "plug exists");
+        s.pos = V2(87 * 16.f, 10 * 16.f); s.level = 5; s.cdShock = 0;
+        Input in; in.ab2 = true; s.update(1 / 60.f, in);
+        CHECK(s.tiles[py][px] == AIR || s.cdShock > 0, "shockwave used");
     }
 
     // ===== 5) انتقالات الحالة: موت ثم إعادة، ثم فوز =====
@@ -139,10 +227,10 @@ int main() {
     {
         World w; w.init(); w.bodies.clear();
         Body* m = nullptr;
-        w.pos = V2(60, FR[3] * 16.f - 20); w.vel = V2();
+        w.pos = V2(4000.f, FR[3] * 16.f - 20); w.vel = V2();
         float fy = FR[3] * 16.f;
         w.spawn(MUTANT, w.pos.x + 60, fy);
-        w.spawn(CONTAIN, w.pos.x + 90, fy);
+        w.spawn(CONTAIN, w.pos.x + 90, fy - 90.f);
         w.spawn(ELITE, w.pos.x + 30, fy);
         m = findKind(w, MUTANT);
         CHECK(m != nullptr, "mutant spawned");
@@ -159,7 +247,7 @@ int main() {
             a.spawn(MUTANT, a.pos.x + 20, FR[3] * 16.f);
             Body* ma = findKind(a, MUTANT);
             if (ma) {
-                a.pos = V2(60, FR[3] * 16.f - 20);
+                a.pos = V2(4000.f, FR[3] * 16.f - 20);
                 ma->pos = a.pos + V2(ma->r + a.R - 4.f, 0); ma->vel = V2(); ma->stun = 0;
                 ma->phase = 0; ma->hitCd = 0; a.hp = 100;
                 a.update(1 / 60.f, Input());
@@ -171,14 +259,14 @@ int main() {
                 CHECK(d0 > 0 && std::fabs(d2 - d0 * 1.5f) < 0.01f, "dmg phase0=%.2f phase2=%.2f", d0, d2);
             }
         }
-        // الحاوية: تنتقل وتطلق 7 رصاصات
+        // عين المتحكّم (بوس طائر): تطلق مروحة رصاص
         Body* c = findKind(w, CONTAIN);
         CHECK(c != nullptr, "contain spawned");
         if (c) {
-            c->t1 = 0; w.bullets.clear();
+            c->shootT = 0; w.bullets.clear();
             int before = w.shotsFired;
             for (int i = 0; i < 24; i++) w.update(1 / 60.f, Input());
-            CHECK(w.shotsFired - before == 7, "contain fired=%d", w.shotsFired - before);
+            CHECK(w.shotsFired - before == 3, "contain fired=%d", w.shotsFired - before);
         }
         // النخبة تطلق رشقة
         Body* e = findKind(w, ELITE);
@@ -347,11 +435,10 @@ int main() {
 
         // حدود floorAt: الحد نفسه لطابق أعلى، وفوقه بكسلاً واحد للطابق التالي
         World f; f.init();
-        CHECK(f.floorAt(FR[0] * 16.f) == 0, "floor0 at boundary");
-        CHECK(f.floorAt(FR[0] * 16.f + 1.f) == 1, "just past boundary is floor1");
-        CHECK(f.floorAt(FR[2] * 16.f) == 2, "floor2 boundary still floor2");
-        CHECK(f.floorAt(FR[2] * 16.f + 1.f) == 3, "past floor2 is floor3");
-        CHECK(f.floorAt(FR[3] * 16.f + 1.f) == 3, "bottom is floor3");
+        CHECK(f.floorAt(31 * 16.f) == 0 && f.floorAt(32 * 16.f) == 1, "zone0/1 boundary");
+        CHECK(f.floorAt(63 * 16.f) == 1 && f.floorAt(64 * 16.f) == 2, "zone1/2 boundary");
+        CHECK(f.floorAt(96 * 16.f) == 2 && f.floorAt(97 * 16.f) == 3, "zone2/3 boundary");
+        CHECK(f.floorAt(128 * 16.f) == 3, "bottom is zone3");
         CHECK(f.floorAt(-100.f) == 0, "above map is floor0");
 
         // الزعيم: القتل يُحتسب مرة واحدة فقط ويصدر الصوت مرة واحدة

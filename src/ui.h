@@ -13,6 +13,7 @@ static const Btn B_JUMP = {438, 230, 26}, B_GRAB = {380, 244, 19}, B_EAT = {426,
 static const Btn B_AB[3] = {{392, 192, 14}, {362, 208, 14}, {334, 226, 14}};
 static const Btn B_GEAR = {455, 22, 14};
 static const Btn B_ATK = {459, 190, 15};
+static const Btn B_FORM = {459, 146, 15};
 
 inline bool inBtn(const Btn& b, float px, float py, float pad = 8) {
     float dx = px - b.x, dy = py - b.y;
@@ -23,6 +24,7 @@ inline bool inBtn(const Btn& b, float px, float py, float pad = 8) {
 struct Buttons {
     bool jump = false, grab = false, eat = false, atk = false;
     bool ab[3] = {false, false, false};
+    bool morph = false;
 };
 // يحوّل حالة الأزرار إلى حواف ضغط في Input ويحدّث السابق
 inline void applyButtons(Input& in, const Buttons& now, Buttons& prev) {
@@ -33,6 +35,7 @@ inline void applyButtons(Input& in, const Buttons& now, Buttons& prev) {
     in.ab1 = now.ab[0] && !prev.ab[0];
     in.ab2 = now.ab[1] && !prev.ab[1];
     in.ab3 = now.ab[2] && !prev.ab[2];
+    in.morph = now.morph && !prev.morph;
     prev = now;
 }
 

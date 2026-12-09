@@ -163,19 +163,14 @@ static void loadBackgrounds() {
 // لوحة الطابق مرسومة في شريطها العمودي فقط، وأرضيتها منطبقة على صف الأرض
 static void drawBgFloor(int f, float oy) {
     if (gBg[f].id == 0) return;
-    float floorY = FR[f] * (float)TILE;
-    float bandTop = f == 0 ? 0.f : (FR[f - 1] + 2) * (float)TILE;
-    float panelTop = floorY - BG_GROUND;
-    float visTop = std::max(panelTop, bandTop);
-    float srcY = visTop - panelTop, h = floorY - visTop;
-    if (h <= 1.f || srcY >= BG_H) return;
+    // لوحة المنطقة تملأ الشاشة (تباعد حركة خفيف)، منفصلة عن التصادم
+    float sc = (float)VH / BG_H, pw = BG_W * sc;
     static const Color tint[4] = {C(214, 224, 240), C(255, 233, 216), C(238, 214, 224), C(255, 190, 196)};
-    float off = std::fmod(camX * 0.45f, (float)BG_W);
-    if (off < 0) off += BG_W;
-    for (float x = -off - BG_W; x < VW + BG_W; x += BG_W)
-        DrawTexturePro(gBg[f], Rectangle{0, srcY, (float)BG_W, h},
-                       Rectangle{std::floor(x), std::floor(visTop - oy), (float)BG_W, h},
-                       Vector2{0, 0}, 0, tint[f]);
+    float off = std::fmod(camX * 0.35f, pw);
+    if (off < 0) off += pw;
+    (void)oy;
+    for (float x = -off - pw; x < VW + pw; x += pw)
+        DrawTexturePro(gBg[f], Rectangle{0, 0, (float)BG_W, (float)BG_H}, Rectangle{std::floor(x), 0, std::ceil(pw), (float)VH}, Vector2{0, 0}, 0, tint[f]);
 }
 
 // خلفية بديلة مرسومة بالكود حين لا توجد ملفات اللوحات
@@ -222,8 +217,8 @@ static void drawProceduralBackdrop(float t) {
 static void drawBackground(float t) {
     DrawRectangleGradientV(0, 0, VW, VH, C(14, 6, 10), C(8, 3, 6));
     if (gBgOk) {
-        for (int f = 0; f < 4; f++) if (gBg[f].id > 0) drawBgFloor(f, camY);
-        if (gBg[0].id == 0 || gBg[1].id == 0 || gBg[2].id == 0 || gBg[3].id == 0) drawProceduralBackdrop(t);
+        { int zf = W.floorAt(camY + VH * 0.5f); if (gBg[zf].id > 0) drawBgFloor(zf, camY); }
+        if (gBg[W.floorAt(camY + VH * 0.5f)].id == 0) drawProceduralBackdrop(t);
         DrawRectangle(0, 0, VW, VH, C(12, 5, 9, 46));   // تغميق لقراءة المقدمة
     } else {
         drawProceduralBackdrop(t);
@@ -243,8 +238,11 @@ static void drawTiles(float ox, float oy, float t) {
             if (!up) DrawRectangle(px, py + 1, TILE, 2, C(58, 30, 38));
             if (!dn) DrawRectangle(px, py + TILE - 2, TILE, 2, C(18, 10, 14));
             DrawRectangle(px + 2, py + 5, 2, 2, C(48, 32, 40)); DrawRectangle(px + 12, py + 11, 2, 2, C(48, 32, 40));
-            if (y == FR[3] && !up) for (int s = 0; s < TILE; s += 8) { DrawRectangle(px + s, py, 4, 3, C(200, 40, 40)); DrawRectangle(px + s + 4, py, 4, 3, C(46, 20, 24)); }
-            else if (!up && y > 0) { DrawRectangle(px, py + 3, TILE, 2, ((x + (int)0) & 1) ? C(150, 36, 36) : C(60, 24, 28)); }
+            if (!up && y > 0) { DrawRectangle(px, py + 3, TILE, 2, ((x + (int)0) & 1) ? C(150, 36, 36) : C(60, 24, 28)); }
+        } else if (v == DOOR) {
+            DrawRectangle(px, py, TILE, TILE, C(52, 30, 30));
+            for (int s = 0; s < TILE; s += 8) { DrawRectangle(px + s, py + (((y + s / 8) & 1) ? 8 : 0), 8, 8, C(200, 150, 30)); DrawRectangle(px + 2, py, 2, TILE, C(24, 14, 14)); }
+            DrawRectangle(px, py, 1, TILE, C(255, 90, 60, 160)); DrawRectangle(px + TILE - 1, py, 1, TILE, C(255, 90, 60, 160));
         } else {
             DrawRectangle(px, py, TILE, TILE, C(78, 36, 34));
             DrawRectangle(px, py, TILE, 2, C(120, 56, 48)); DrawRectangle(px, py + TILE - 2, TILE, 2, C(40, 16, 18));
@@ -258,9 +256,9 @@ static void drawTiles(float ox, float oy, float t) {
 // ------------------------------------------------------------ شخصيات
 static Texture2D gEn[10];
 static void loadEnemySprites() {
-    const unsigned char* D[10] = {ESPR0, ESPR1, ESPR2, ESPR3, ESPR4, ESPR5, ESPR6, ESPR7, ESPR8, ESPR9};
-    const int Wd[10] = {ESPR0_W, ESPR1_W, ESPR2_W, ESPR3_W, ESPR4_W, ESPR5_W, ESPR6_W, ESPR7_W, ESPR8_W, ESPR9_W};
-    const int Ht[10] = {ESPR0_H, ESPR1_H, ESPR2_H, ESPR3_H, ESPR4_H, ESPR5_H, ESPR6_H, ESPR7_H, ESPR8_H, ESPR9_H};
+    const unsigned char* D[10] = {ESPR0, ESPR1, ESPR2, ESPR3, ESPR4, ESPR5, ESPR6, ESPR7, ESPR7, ESPR5};   // البوسان: صورة العين وصورة التجربة الأصليتان
+    const int Wd[10] = {ESPR0_W, ESPR1_W, ESPR2_W, ESPR3_W, ESPR4_W, ESPR5_W, ESPR6_W, ESPR7_W, ESPR7_W, ESPR5_W};
+    const int Ht[10] = {ESPR0_H, ESPR1_H, ESPR2_H, ESPR3_H, ESPR4_H, ESPR5_H, ESPR6_H, ESPR7_H, ESPR7_H, ESPR5_H};
     static std::vector<unsigned char> store[10];
     for (int i = 0; i < 10; i++) {
         // الرسوم داكنة أصلاً: نضيف حدّاً فاتحاً بسمك بكسل وإضاءة خفيفة كي تظهر على الخلفية الداكنة
@@ -302,7 +300,8 @@ static void partRects(Kind k, int tw, int th, PRect o[6], V2 pv[6]) {
 static const uint8_t PBIT[6] = {P_HEAD, P_ARM_B, P_ARM_F, P_LEG_B, P_LEG_F, 0};
 
 // زوايا الأجزاء (موجب = الطرف للأمام)
-static void limbAngles(const Body& b, float t, float ang[5], float& bob) {
+static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& lean) {
+    lean = 0;
     for (int i = 0; i < 5; i++) ang[i] = 0;
     bool dead = b.st == B_DEAD, air = b.st == B_THROWN || b.st == B_HELD, fly = info(b.kind).flying;
     bool flee = b.st == B_FLEE;
@@ -315,11 +314,18 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob) {
     if (air) { for (int i = 0; i < 5; i++) ang[i] = 0.9f * std::sin(t * 14.f + i * 1.7f); return; }
     if (fly) {
         float fl = std::sin(t * 14.f + b.home.x);
-        if (b.kind == CONTAIN) { ang[1] = 0.25f * std::sin(t * 2.f); ang[2] = -0.25f * std::sin(t * 2.f); }
-        else { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
+        { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
         bob = std::sin(t * 4.f + b.home.x) * 1.5f; return;
     }
-    if (moving) {
+    const KindInfo& KK = info(b.kind);
+    bool inAir = b.grounded <= 0 && b.st != B_HELD;
+    if (inAir) {   // قفز/سقوط: الركبتان تنثنيان صعوداً وتتباعدان هبوطاً، والذراعان ترتفعان
+        bool up = b.vel.y < -20.f;
+        ang[3] = up ? 0.9f : -0.5f; ang[4] = up ? 0.4f : 0.7f;
+        ang[1] = up ? 1.6f : 0.6f; ang[2] = up ? 1.8f : 0.9f; ang[0] = up ? -0.1f : 0.15f; bob = up ? -1.f : 0.f;
+        lean = up ? 0.1f : -0.05f;
+    } else if (moving) {
+        lean = clampf(std::fabs(b.vel.x) / 120.f, 0.f, 0.14f);
         ang[3] = sw * 0.75f * spd * mob; ang[4] = -sw * 0.75f * spd * mob;
         ang[1] = -sw * 0.6f * spd; ang[2] = sw * 0.6f * spd;
         ang[0] = 0.08f * std::sin(ph * 2.f);
@@ -329,7 +335,12 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob) {
         ang[1] = 0.1f * std::sin(t * 2.f + b.home.x); ang[2] = -ang[1]; ang[0] = 0.05f * std::sin(t * 1.5f);
     }
     if (flee) { ang[1] = 2.3f + 0.3f * std::sin(t * 22.f); ang[2] = 2.6f - 0.3f * std::sin(t * 22.f); }
-    bool gun = b.kind == SOLDIER || b.kind == HEAVY || b.kind == ELITE;
+    if (KK.melee > 0 && b.st != B_FLEE) {
+        float dd = len(W.pos - b.pos);
+        if (b.hitCd > 0.45f) { float k = (b.hitCd - 0.45f) / 0.25f; ang[1] = ang[2] = 2.0f * k + 0.3f; ang[0] = 0.35f; lean = 0.3f * k; }     // ضربة
+        else if (b.hitCd <= 0 && dd < b.r + W.R + 22.f && W.state == 0) { ang[1] = ang[2] = -0.7f + 0.1f * std::sin(t * 25.f); ang[0] = -0.2f; lean = -0.12f; }   // تحضير
+    }
+    bool gun = b.kind == SOLDIER || b.kind == HEAVY;
     if (gun && (b.shootT < 0.5f || b.shots > 0 || b.kind == SOLDIER)) { ang[2] = 1.45f + 0.1f * std::sin(t * 3.f); ang[1] = 0.8f; }
     if (b.kind == MUTANT) {
         if (b.phase == 1) { ang[1] = ang[2] = 2.5f + 0.15f * std::sin(t * 30.f); ang[0] = -0.25f; }
@@ -337,20 +348,25 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob) {
     }
     if (b.kind == SPIDER && b.grounded <= 0) { ang[3] = 0.8f; ang[4] = -0.8f; }
     if (b.kind == EXPERIMENT && !moving) { ang[1] = 0.3f * std::sin(t * 5.f + b.pos.x); ang[2] = -ang[1]; }
+    if (b.flash > 0.f) { float k = clampf(b.flash / 0.15f, 0.f, 1.f); ang[0] = -0.45f * k; ang[1] += 0.9f * k; ang[2] += 0.7f * k; lean = -0.22f * k; }   // ارتداد الضربة
+    if (b.stun > 0.f && b.kind != MUTANT) { ang[0] = 0.4f; ang[1] = ang[2] = 0.3f * std::sin(t * 14.f); lean = 0.08f * std::sin(t * 9.f); }               // دوار
+    if (fly) lean = clampf(b.vel.x * 0.004f, -0.3f, 0.3f);
 }
 
-static void drawEnemy(const Body& b, float ox, float oy, float t) {
+static void drawEnemy(const Body& b, float ox, float oy, float t, float scale = -1.f) {
+    static const float baseR[KIND_COUNT] = {5, 6, 9, 6, 8, 7, 16, 10, 10, 7, 7};
+    const float SC = scale > 0 ? scale : (info(b.kind).boss ? info(b.kind).r / baseR[b.kind] : 1.f);
     int si = (int)b.kind; if (si > 9) return;
     const Texture2D& tx = gEn[si];
     Vector2 c = P(b.pos, ox, oy);
     bool dead = b.st == B_DEAD, air = b.st == B_THROWN || b.st == B_HELD;
     float a = (dead || air) ? b.angle : 0.f;
     bool fly = info(b.kind).flying && !dead && !air;
-    if (fly) a = clampf(b.vel.x * 0.004f, -0.3f, 0.3f);
     float tw = (float)tx.width, th = (float)tx.height;
     float dirv = b.face >= 0 ? 1.f : -1.f;
     PRect R6[6]; V2 pv[6]; partRects(b.kind, tx.width, tx.height, R6, pv);
-    float ang[5], bob; limbAngles(b, t, ang, bob);
+    float ang[5], bob, lean; limbAngles(b, t, ang, bob, lean);
+    if (!dead && !air) a += lean * (b.face >= 0 ? 1.f : -1.f);
     const PartInfo& PIr = PINFO[b.kind];
     int legsLost = ((b.lost & P_LEG_B) ? 1 : 0) + ((b.lost & P_LEG_F) ? 1 : 0);
     float drop = (PIr.lf > 0 && !dead) ? legsLost * PIr.lf * th * 0.22f : 0.f;
@@ -367,17 +383,17 @@ static void drawEnemy(const Body& b, float ox, float oy, float t) {
         const PRect& r = R6[pi]; if (!r.ok || r.w <= 0 || r.h <= 0) return;
         if (PBIT[pi] && (b.lost & PBIT[pi])) return;
         float ap = pi == 5 ? 0.f : ang[pi];
-        V2 loc((pv[pi].x - ax0) * dirv, pv[pi].y - ay0);
+        V2 loc((pv[pi].x - ax0) * dirv * SC, (pv[pi].y - ay0) * SC);
         V2 w = rot(loc, a);
         Rectangle src = {r.x, r.y, dirv > 0 ? r.w : -r.w, r.h};
         float ox2 = pv[pi].x - r.x; if (dirv < 0) ox2 = r.w - ox2;
-        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), r.w, r.h};
-        DrawTexturePro(tx, src, dst, Vector2{ox2, pv[pi].y - r.y}, (a - ap * dirv) * 57.2958f, tint);
+        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), std::floor(r.w * SC + 0.5f), std::floor(r.h * SC + 0.5f)};
+        DrawTexturePro(tx, src, dst, Vector2{ox2 * SC, (pv[pi].y - r.y) * SC}, (a - ap * dirv) * 57.2958f, tint);
     };
     drawPart(1); drawPart(3); drawPart(5); drawPart(0); drawPart(4); drawPart(2);
-    if (b.st == B_FLEE) { DrawRectangle((int)c.x - 1, (int)c.y - (int)th + 2, 2, 4, C(255, 220, 60)); DrawRectangle((int)c.x - 1, (int)c.y - (int)th + 8, 2, 1, C(255, 220, 60)); }
+    if (b.st == B_FLEE) { DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 2, 2, 4, C(255, 220, 60)); DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 8, 2, 1, C(255, 220, 60)); }
     if (!dead && !info(b.kind).boss && b.hp < b.maxHp && b.kind != BARREL) {
-        int bw = 16, bx = (int)c.x - bw / 2, by = (int)(c.y - b.r - th * 0.5f - 4);
+        int bw = 16, bx = (int)c.x - bw / 2, by = (int)(c.y - b.r - th * SC * 0.5f - 4);
         DrawRectangle(bx - 1, by - 1, bw + 2, 4, C(10, 4, 6)); DrawRectangle(bx, by, (int)(bw * clampf(b.hp / b.maxHp, 0, 1)), 2, C(240, 60, 60));
     }
 }
@@ -435,12 +451,13 @@ static void loadSprites() {
         gSpr[i] = LoadTextureFromImage(img); SetTextureFilter(gSpr[i], TEXTURE_FILTER_POINT);
     }
 }
+
 static void drawPlayer(float ox, float oy, float t) {
     (void)t;
     bool rage = W.rageT > 0;
     Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), hi = C(255, 96, 104), line = C(22, 0, 6);
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
-    for (int i = 0; i < W.nT; i++) {
+    for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
         for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
             float f = 1.f - (float)j / Tentacle::N;
@@ -468,24 +485,61 @@ static void drawPlayer(float ox, float oy, float t) {
     float breathe = std::sin(t * 3.2f) * 0.03f + std::sin(W.stepPhase * 3.14f) * 0.025f * clampf(std::fabs(W.vel.x) / 60.f, 0, 1);
     float sy = 1.f + breathe - W.landSquash * 0.22f + clampf(-W.vel.y / 700.f, 0.f, 0.15f);
     float sx = 1.f - breathe * 0.6f + W.landSquash * 0.18f - clampf(-W.vel.y / 700.f, 0.f, 0.15f) * 0.5f;
+    if (W.dashT > 0) { sx *= 1.28f; sy *= 0.82f; }                                   // اندفاع: تمدد أفقي
+    if (W.atkT > 0) { float k = W.atkT / 0.2f; float ex = (k > 0.7f) ? -0.12f : 0.14f; sx *= 1.f + ex * std::fabs(W.atkDir.x); sy *= 1.f - ex * 0.6f * std::fabs(W.atkDir.x) + 0.1f * std::fabs(W.atkDir.y) * (k < 0.7f); }
     float tilt = clampf(W.vel.x * 0.0016f, -0.22f, 0.22f) + clampf(W.vel.y * 0.0004f, -0.1f, 0.1f) * W.facing;
     float dw = std::floor(sw * sx + 0.5f), dh = std::floor(sh * sy + 0.5f);
     Rectangle dst = {std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + 0.5f), dw, dh};
     Color tint = WHITE;
     if (rage) tint = C(255, 120, 190);
     if (W.hurt > 0) tint = C(255, 150, 150);
+    if (W.morph > 0) {      // شكل التحوّل: صورة الوحش كاملة (بلا تقطيع) بحركة جسم كامل: مشي، قفز، ضربة، تحليق، دوران
+        static const int msi[4] = {0, 9, 6, 8};           // رسم التجربة / المتحوّل / العين
+        static const float bR[4] = {1, 7.f, 16.f, 10.f};
+        const Texture2D& MT = gEn[msi[W.morph]]; float k = W.R / bR[W.morph];
+        float mw = (float)MT.width * k, mh = (float)MT.height * k;
+        bool eyeF = W.morph == 3, run = (W.onGround || eyeF) && std::fabs(W.vel.x) > 8.f;
+        float ph = W.stepPhase * 3.14159f;
+        float bob = 0, ssx = 1, ssy = 1, rot = 0;
+        if (eyeF) {
+            bob = std::sin(t * 3.f) * 2.5f; ssy += std::sin(t * 6.f) * 0.025f; ssx -= std::sin(t * 6.f) * 0.025f;
+            rot = clampf(W.vel.x * 0.004f, -0.35f, 0.35f) * (W.facing >= 0 ? 1.f : 1.f);
+            if (W.spinT > 0) rot = W.spinAng;
+        } else {
+            if (run) { bob = -std::fabs(std::sin(ph)) * 2.6f; ssy += 0.05f * std::sin(ph * 2.f); ssx -= 0.04f * std::sin(ph * 2.f); rot = clampf(std::fabs(W.vel.x) * 0.0016f, 0.f, 0.14f) * W.facing; }
+            else { float br = std::sin(t * 2.4f) * 0.022f; ssy += br; ssx -= br * 0.6f; }
+            if (!W.onGround) { float st = clampf(-W.vel.y / 500.f, -0.12f, 0.16f); ssy += st; ssx -= st * 0.6f; }
+            ssy -= W.landSquash * 0.2f; ssx += W.landSquash * 0.16f;
+            if (W.atkT > 0) { float a2 = W.atkT / 0.2f; ssx += (a2 > 0.7f ? -0.1f : 0.16f) * std::fabs(W.atkDir.x); rot += W.facing * (a2 > 0.7f ? -0.12f : 0.2f) * std::fabs(W.atkDir.x); }
+            if (W.dashT > 0) { ssx *= 1.22f; ssy *= 0.86f; rot = W.facing * 0.3f; }
+        }
+        float dw = std::floor(mw * ssx + 0.5f), dh = std::floor(mh * ssy + 0.5f);
+        Rectangle msrc = {0, 0, W.facing >= 0 ? (float)MT.width : -(float)MT.width, (float)MT.height};
+        Color mt = W.hurt > 0 ? C(255, 150, 150) : ((W.rageT > 0 || W.hasteT > 0) ? C(255, 215, 225) : WHITE);
+        if (eyeF) DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh * 0.5f}, rot * 57.2958f, mt);
+        else DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh}, rot * 57.2958f, mt);
+        if (W.morphFlash > 0) DrawCircleGradient((int)c.x, (int)c.y, 30 + (int)(W.morphFlash * 40), C(255, 255, 255, (int)(150 * W.morphFlash)), C(255, 60, 60, 0));
+        if (W.spinT > 0) {
+            for (int q = 0; q < 6; q++) { float aa = W.spinAng + q * 1.0472f; float r0 = W.R + 4, r1 = W.R + 26;
+                DrawLineEx(Vector2{c.x + std::cos(aa) * r0, c.y + std::sin(aa) * r0}, Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, 2.f, C(255, 235, 240, 220));
+                DrawLineEx(Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, Vector2{c.x + std::cos(aa + 0.35f) * (r1 - 5), c.y + std::sin(aa + 0.35f) * (r1 - 5)}, 2.f, C(255, 90, 110, 200)); }
+            DrawCircleLines((int)c.x, (int)c.y, W.R + 26.f, C(255, 90, 110, 120));
+        }
+        return;
+    }
     DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh}, tilt * 57.2958f, tint);
 }
 
 // ------------------------------------------------------------ إضاءة وتأثيرات
 static void drawLights(float ox, float oy, float t) {
     BeginBlendMode(BLEND_ADDITIVE);
-    for (int f = 0; f < 4; f++) {
-        int cy = (f == 0 ? 1 : FR[f - 1] + 2) * TILE + 2 - (int)oy;
+    for (int ri = 0; ri < NROOMS; ri++) {
+        const RoomDef& R = ROOMS[ri]; if (R.type == 'D') continue;
+        int cy = R.y0 * TILE + 2 - (int)oy;
         if (cy < -60 || cy > VH + 60) continue;
-        for (int x = 4; x < MAPW; x += 9) {
+        for (int x = R.x0 + 4; x < R.x1; x += 9) {
             float lx = x * TILE + 8 - ox; if (lx < -80 || lx > VW + 80) continue;
-            int a = 38 + (int)(14 * std::sin(t * 4 + x + f));
+            int a = 38 + (int)(14 * std::sin(t * 4 + x + ri));
             DrawRectangle((int)lx - 10, cy, 20, 3, C(255, 40, 60, 160));
             DrawCircleGradient((int)lx, cy + 2, 46, C(255, 30, 50, a), C(0, 0, 0, 0));
         }
@@ -493,8 +547,8 @@ static void drawLights(float ox, float oy, float t) {
     DrawCircleGradient((int)(W.pos.x - ox), (int)(W.pos.y - oy), 60 + (W.rageT > 0 ? 20 : 0), C(255, 30, 50, 46), C(0, 0, 0, 0));
     for (auto& b : W.bodies) if (b.kind == BARREL && b.alive) DrawCircleGradient((int)(b.pos.x - ox), (int)(b.pos.y - oy), 16, C(255, 120, 30, 40), C(0, 0, 0, 0));
     // باب الخروج
-    float dx = 18.f + 26.f - ox;
-    DrawCircleGradient((int)dx, (int)(FR[3] * TILE - 40 - oy), 70, C(40, 255, 120, 40 + (int)(14 * std::sin(t * 3))), C(0, 0, 0, 0));
+    float dx = 2 * TILE + 26.f + 40.f - ox;
+    DrawCircleGradient((int)dx, (int)(127 * TILE - 40 - oy), 70, C(40, 255, 120, 40 + (int)(14 * std::sin(t * 3))), C(0, 0, 0, 0));
     EndBlendMode();
 }
 static void drawParticles(float ox, float oy) {
@@ -507,7 +561,7 @@ static void drawParticles(float ox, float oy) {
     for (auto& b : W.bullets) { int x = (int)(b.p.x - ox), y = (int)(b.p.y - oy); DrawRectangle(x - 1, y - 1, 3, 3, C(255, 240, 140)); DrawRectangle(x - 2, y - 2, 5, 5, C(255, 120, 60, 90)); }
 }
 static void drawExit(float ox, float oy, float t) {
-    int x = (int)(18 - ox), by = (int)(FR[3] * TILE - oy);
+    int x = (int)(2 * TILE + 40 - ox), by = (int)(127 * TILE - oy);
     DrawRectangle(x, by - 80, 56, 80, C(20, 46, 34)); DrawRectangle(x + 6, by - 74, 44, 74, C(30, 110, 70));
     DrawRectangle(x + 6, by - 74, 44, 4, C(120, 255, 170)); DrawRectangle(x + 24, by - 74, 8, 74, C(14, 60, 40));
     DrawRectangle(x + 14, by - 92, 28, 10, C(30, 255, 120, 180 + (int)(60 * std::sin(t * 4))));
@@ -570,8 +624,9 @@ static void drawHUD(bool joyOn, Vector2 joyV, const bool* down, float t) {
     DrawRectangle((int)B_JUMP.x - 4, (int)B_JUMP.y + 1, 8, 12, C(210, 210, 220));
     drawRoundBtn(B_GRAB, W.held >= 0 ? "THROW" : "GRAB", 0, true, down[1], C(240, 120, 60));
     drawRoundBtn(B_ATK, "HIT", W.cdAtk > 0 ? W.cdAtk / 0.38f : 0.f, true, down[6], C(255, 170, 70));
+    if (W.unlocked) { static const char* fn[4] = {"FORM", "SLIM", "MUSCLE", "EYE"}; drawRoundBtn(B_FORM, fn[W.morph], 0, true, down[7], C(255, 220, 90)); }
     drawRoundBtn(B_EAT, "EAT", 0, W.held >= 0, down[2], C(255, 60, 80));
-    const char* nm[3] = {"1", "2", "3"}; float cdv[3] = {W.cdDash, W.cdShock, W.cdRage}, mx[3] = {W.maxDash, W.maxShock, W.maxRage};
+    const char* nm[3] = {"1", "2", "3"}; float cdv[3] = {W.cdDash, W.cdShock, W.cdRage}, mx[3] = {W.morph ? W.M_DASHCD[W.morph] : W.maxDash, W.morph == 0 ? W.maxShock : W.M_CD2[W.morph], W.morph == 0 ? W.maxRage : W.M_CD3[W.morph]};
     for (int i = 0; i < 3; i++) {
         bool en = W.has(i + 1); float f = (en && cdv[i] > 0) ? cdv[i] / mx[i] : 0;
         drawRoundBtn(B_AB[i], nm[i], f, en && cdv[i] <= 0, down[3 + i], C(120, 200, 255));
@@ -613,12 +668,13 @@ int main() {
 #ifdef BM_SHOTS
     if (const char* e = std::getenv("BM_LEVEL")) { int L = std::atoi(e); for (int l = 2; l <= L; l++) W.setLevel(l); W.hp = W.maxHp; }
     if (const char* e = std::getenv("BM_POS")) { float px, py; if (std::sscanf(e, "%f,%f", &px, &py) == 2) { W.pos = V2(px * TILE, py * TILE); W.vel = V2(); snapCam(); } }
+    if (const char* e = std::getenv("BM_MORPH")) { W.unlocked = 7; W.setMorph(std::atoi(e)); W.morphFlash = 0; if (std::getenv("BM_SPIN")) W.spinT = 99.f; }
     if (std::getenv("BM_DEMO")) {
         W.bodies.clear(); W.pos = V2(2300.f, 5 * 16.f); W.hp = W.maxHp = 1e6f; W.state = 0;
         const Kind ks[10] = {HUMAN, SOLDIER, HEAVY, SPIDER, EXPERIMENT, MUTANT, CONTAIN, ELITE, DRONE, EYE};
-        for (int i = 0; i < 10; i++) { float x = 40.f + i * 44.f; if (ks[i] == DRONE || ks[i] == EYE) W.spawn(ks[i], x, 100.f); else W.spawn(ks[i], x, 160.f); }
-        W.spawn(HUMAN, 20.f * 16, 160.f); W.spawn(HUMAN, 22.f * 16, 160.f); W.spawn(SOLDIER, 24.f * 16, 160.f);
-        camX = 0; camY = 0; demoLock = true;
+        for (int i = 0; i < 10; i++) { float x = 40.f + i * 44.f; if (ks[i] == DRONE || ks[i] == EYE) W.spawn(ks[i], x, 420.f); else W.spawn(ks[i], x, 480.f); }
+        W.spawn(HUMAN, 20.f * 16, 480.f); W.spawn(HUMAN, 22.f * 16, 480.f); W.spawn(SOLDIER, 24.f * 16, 480.f);
+        camX = 0; camY = 250; demoLock = true;
         if (std::getenv("BM_CUT")) {
             for (auto& b : W.bodies) if (b.pos.x > 20 * 16 - 10) { W.detach(b, V2(1, -0.6f), 260.f, 1 + (&b - &W.bodies[0]) % 3); if (b.hp > 0 && b.kind != MUTANT) W.damageBody(b, 1000, V2(1, -.4f), 200.f); }
             for (auto& b : W.bodies) if (b.kind == SOLDIER || b.kind == EXPERIMENT || b.kind == HEAVY) W.detach(b, V2(-1, -0.5f), 300.f, 2);
@@ -650,9 +706,10 @@ int main() {
             if (inBtn(B_EAT, p)) now.eat = true;
             for (int i = 0; i < 3; i++) if (inBtn(B_AB[i], p, 4)) now.ab[i] = true;
             if (inBtn(B_ATK, p, 6)) now.atk = true;
+            if (W.unlocked && inBtn(B_FORM, p, 4)) now.morph = true;
             if (inBtn(B_GEAR, p, 10)) gear = true;
             {   // لمس حر في العالم = تحريك المجسات
-                bool onUI = inBtn(B_ATK, p, 6) || inBtn(B_JUMP, p) || inBtn(B_GRAB, p) || inBtn(B_EAT, p) || inBtn(B_GEAR, p, 10) || (p.x < 190 && p.y > 130);
+                bool onUI = (W.unlocked && inBtn(B_FORM, p, 4)) || inBtn(B_ATK, p, 6) || inBtn(B_JUMP, p) || inBtn(B_GRAB, p) || inBtn(B_EAT, p) || inBtn(B_GEAR, p, 10) || (p.x < 190 && p.y > 130);
                 for (int i = 0; i < 3; i++) if (inBtn(B_AB[i], p, 4)) onUI = true;
                 if (!onUI && !aimFound) { aimFound = true; aimV = p; }
             }
@@ -681,10 +738,10 @@ int main() {
         float kx = (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D) ? 1.f : 0.f) - (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A) ? 1.f : 0.f);
         float ky = (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S) ? 1.f : 0.f) - (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W) ? 1.f : 0.f);
         if (kx != 0 || ky != 0) { in.ax = kx; in.ay = ky; }
-        now.atk |= kAtk; now.jump |= kJump; now.grab |= kGrab; now.eat |= kEat;
+        now.morph |= IsKeyDown(KEY_T); now.atk |= kAtk; now.jump |= kJump; now.grab |= kGrab; now.eat |= kEat;
         now.ab[0] |= k1; now.ab[1] |= k2; now.ab[2] |= k3;
         bm::applyButtons(in, now, prevBtn);
-        bool down[7] = {now.jump, now.grab, now.eat, now.ab[0], now.ab[1], now.ab[2], now.atk};
+        bool down[8] = {now.jump, now.grab, now.eat, now.ab[0], now.ab[1], now.ab[2], now.atk, now.morph};
         bool anyPress = in.atk || in.jump || in.grab || in.eat || in.ab1 || in.ab2 || in.ab3;
         paused = bm::pauseToggle(paused, gear && !prevGear, IsKeyPressed(KEY_P));
         prevGear = gear;
@@ -698,7 +755,7 @@ int main() {
             int steps = std::max(1, (int)std::ceil(dt / 0.0167f)); steps = std::min(steps, 4);
             for (int s = 0; s < steps; s++) {
                 W.update(dt / steps, in);
-                in.jump = in.grab = in.eat = in.ab1 = in.ab2 = in.ab3 = in.atk = false;
+                in.jump = in.grab = in.eat = in.ab1 = in.ab2 = in.ab3 = in.atk = in.morph = false;
             }
         }
         playEvents();
@@ -724,7 +781,7 @@ int main() {
         drawLimbs(ox, oy);
         drawPlayer(ox, oy, (float)W.time);
         drawSlash(ox, oy);
-        drawAimUI(ox, oy, (float)W.time);
+        if (W.morph == 0) drawAimUI(ox, oy, (float)W.time);
         drawParticles(ox, oy);
         drawLights(ox, oy, (float)W.time);
         // تعتيم الأطراف + خطوط مسح خفيفة
