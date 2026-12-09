@@ -1,6 +1,6 @@
 # Independent organic tentacle motion
 
-The six original tentacles retain their own physics chain and are rendered through the existing pixel-art tapered stroke. This layer adds an independent motion profile per tentacle without changing the authored character silhouette.
+The six original tentacles are present from the start of the game, retain their own physics chains, and are rendered through the existing pixel-art tapered stroke. Evolution changes the creature's form and abilities, not the number of appendages. This layer adds an independent motion profile per tentacle without changing the authored character silhouette.
 
 ## Motion response
 
