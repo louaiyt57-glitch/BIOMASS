@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 int main() {
     bm::TentacleMotionInput idle;
@@ -26,6 +27,35 @@ int main() {
         assert(std::fabs(bm::len(active) - 1.f) < 0.001f);
         assert(bm::TentacleMotion::bendAmount(i, attack) >= bm::TentacleMotion::bendAmount(i, idle));
     }
+
+    // Landing and hit reactions add a distinct recoil/settle pulse.
+    bm::TentacleMotionInput impact = idle;
+    impact.impact = true;
+    bm::TentacleMotionInput landing = idle;
+    landing.landing = true;
+    assert(bm::TentacleMotion::bendAmount(0, impact) > bm::TentacleMotion::bendAmount(0, idle));
+    assert(bm::TentacleMotion::bendAmount(0, landing) > bm::TentacleMotion::bendAmount(0, idle));
+    const bm::V2 impactDir = bm::TentacleMotion::bendDirection(authored, 2, impact);
+    const bm::V2 landingDir = bm::TentacleMotion::bendDirection(authored, 2, landing);
+    assert(std::fabs(bm::len(impactDir) - 1.f) < 0.001f);
+    assert(std::fabs(bm::len(landingDir) - 1.f) < 0.001f);
+
+    // Inputs from unusual state transitions must never poison the pose with NaN/Inf.
+    bm::TentacleMotionInput invalid = idle;
+    invalid.time = std::numeric_limits<float>::quiet_NaN();
+    invalid.moveSpeed = std::numeric_limits<float>::infinity();
+    for (int i=0; i<6; ++i) {
+        const bm::V2 safe = bm::TentacleMotion::bendDirection(authored, i, invalid);
+        assert(std::isfinite(safe.x) && std::isfinite(safe.y));
+        assert(std::isfinite(bm::TentacleMotion::bendAmount(i, invalid)));
+        assert(std::fabs(bm::len(safe) - 1.f) < 0.001f);
+    }
+
+    // Negative and oversized indices clamp to the nearest authored profile.
+    assert(std::fabs(bm::TentacleMotion::bendAmount(-20, idle) -
+                     bm::TentacleMotion::bendAmount(0, idle)) < 0.0001f);
+    assert(std::fabs(bm::TentacleMotion::bendAmount(99, idle) -
+                     bm::TentacleMotion::bendAmount(5, idle)) < 0.0001f);
 
     bm::TentacleMotionInput pinned = attack;
     pinned.pinned = true;
