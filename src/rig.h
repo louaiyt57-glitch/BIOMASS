@@ -12,6 +12,9 @@ struct TentacleRig {
     std::array<float, JOINTS> lengths{};
     V2 root{}, target{}, bendPole{0, 1};
     float totalLength = 0, bend = 0.12f;
+    // Signed local bend preference captured from this tentacle's authored/physics rest pose.
+    // Each of the six chains keeps its own side instead of following noisy frame-to-frame offsets.
+    float restBendSide = 1.f;
     int iterations = 16;
     bool initialized = false;
 
@@ -24,6 +27,13 @@ struct TentacleRig {
             totalLength += lengths[i];
         }
         target = joints[JOINTS];
+        const V2 axis = norm(joints[JOINTS] - joints[0]);
+        const V2 perpendicular(-axis.y, axis.x);
+        const V2 chordMid = (joints[0] + joints[JOINTS]) * 0.5f;
+        const V2 poseMid = joints[JOINTS / 2];
+        const float signedOffset = dot(poseMid - chordMid, perpendicular);
+        // A nearly straight initial chain gets a deterministic default side.
+        restBendSide = std::fabs(signedOffset) > 0.01f ? (signedOffset > 0 ? 1.f : -1.f) : 1.f;
         initialized = true;
     }
 
@@ -34,6 +44,12 @@ struct TentacleRig {
         for (int i = 0; i <= JOINTS; ++i) joints[i] = source.p[i];
         root = joints[0];
         target = joints[JOINTS];
+    }
+
+    V2 preferredBendFor(V2 newRoot, V2 newTarget) const {
+        const V2 axis = norm(newTarget - newRoot);
+        if (len(axis) < 0.001f) return V2(0, restBendSide);
+        return V2(-axis.y * restBendSide, axis.x * restBendSide);
     }
 
     void solve(V2 newRoot, V2 newTarget, V2 preferredBend = V2(0, 1)) {
