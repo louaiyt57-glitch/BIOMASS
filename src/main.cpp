@@ -5,6 +5,7 @@
 #include "sprites.h"
 #include "sprites_enemies.h"
 #include "rig.h"
+#include "tentacle_motion.h"
 #include "sprite_pose_rig.h"
 #include <cmath>
 #include <cstdlib>
@@ -479,7 +480,6 @@ static void loadSprites() {
 
 static TentacleRig gPlayerRigs[6];
 static void drawPlayer(float ox, float oy, float t) {
-    (void)t;
     bool rage = W.rageT > 0;
     Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), hi = C(255, 96, 104), line = C(22, 0, 6);
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
@@ -492,10 +492,20 @@ static void drawPlayer(float ox, float oy, float t) {
         rig.seedPose(tt);
         // Independent bend strength per appendage; preferred side is captured once
         // from this chain's own rest pose and remains stable as the target moves.
-        static const float bendStrength[6] = {0.085f, 0.105f, 0.095f, 0.12f, 0.10f, 0.115f};
-        rig.bend = bendStrength[i];
+        TentacleMotionInput motion;
+        motion.time = t;
+        motion.moveSpeed = std::fabs(W.vel.x);
+        motion.grounded = W.onGround;
+        motion.airborne = !W.onGround;
+        motion.attacking = W.atkT > 0.f;
+        motion.dashing = W.dashT > 0.f;
+        motion.enraged = W.rageT > 0.f;
+        motion.pinned = tt.pinned;
+        motion.held = W.held >= 0 && W.heldArm == i;
+        rig.bend = TentacleMotion::bendAmount(i, motion);
+        const V2 authoredBend = rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]);
         rig.solve(tt.p[0], tt.p[Tentacle::N],
-                  rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]));
+                  TentacleMotion::bendDirection(authoredBend, i, motion));
         for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
             float f = 1.f - (float)j / Tentacle::N;
             float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
