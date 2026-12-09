@@ -588,6 +588,27 @@ static void drawPlayer(float ox, float oy, float t) {
             else torsoTurn = clampf(W.vel.x * 0.0035f, -0.3f, 0.3f);
         }
         bm::constrainSpritePose(sk, ang);
+        // Smooth joint changes across locomotion/attack states to avoid one-frame snaps.
+        // A form switch intentionally seeds the new rig immediately; the morph flash
+        // already communicates the transformation and we avoid blending unrelated rigs.
+        static int lastPoseMorph = -1;
+        static float lastPoseTime = -1.f;
+        static float poseAngles[5] = {0, 0, 0, 0, 0};
+        static float poseTorsoTurn = 0.f, poseBob = 0.f;
+        const float poseDt = lastPoseTime < 0.f ? 0.f : clampf(t - lastPoseTime, 0.f, 0.1f);
+        lastPoseTime = t;
+        if (lastPoseMorph != W.morph) {
+            for (int i = 0; i < 5; ++i) poseAngles[i] = ang[i];
+            poseTorsoTurn = torsoTurn; poseBob = bob;
+            lastPoseMorph = W.morph;
+        } else {
+            const float blend = 1.f - std::exp(-poseDt * 18.f);
+            bm::blendSpritePose(poseAngles, ang, blend);
+            poseTorsoTurn = bm::blendPoseAngle(poseTorsoTurn, torsoTurn, blend);
+            poseBob = bm::blendPoseAngle(poseBob, bob, blend);
+        }
+        for (int i = 0; i < 5; ++i) ang[i] = poseAngles[i];
+        torsoTurn = poseTorsoTurn; bob = poseBob;
         PRect PR[6]; V2 piv[6]; partRects(sk, MT.width, MT.height, PR, piv);
         const float dir = W.facing >= 0.f ? 1.f : -1.f;
         const float ax = tw * 0.5f, ay = th - 1.f - morphBaseR[W.morph];
