@@ -28,8 +28,7 @@ struct TentacleRig {
     }
 
     // Refresh the animated pose without recalculating the skeleton's rest lengths.
-    // This lets existing Verlet motion seed each frame while the rig keeps a
-    // stable bone-length definition across frames.
+    // Existing Verlet motion seeds each frame while the rig keeps stable bone lengths.
     void seedPose(const Tentacle& source) {
         if (!initialized) { initialize(source); return; }
         for (int i = 0; i <= JOINTS; ++i) joints[i] = source.p[i];
@@ -39,17 +38,24 @@ struct TentacleRig {
 
     void solve(V2 newRoot, V2 newTarget, V2 preferredBend = V2(0, 1)) {
         if (!initialized) return;
-        root = newRoot; target = newTarget;
+        root = newRoot;
+        target = newTarget;
         bendPole = norm(preferredBend);
         if (len(bendPole) < 0.001f) bendPole = V2(0, 1);
+
         const V2 delta = target - root;
         const float distance = len(delta);
         const V2 axis = distance > 0.001f ? delta * (1.f / distance) : V2(1, 0);
+
+        // An unreachable target produces a fully extended chain with exact link lengths.
         if (distance >= totalLength) {
             joints[0] = root;
-            for (int i = 0; i < JOINTS; ++i) joints[i + 1] = joints[i] + axis * lengths[i];
+            for (int i = 0; i < JOINTS; ++i)
+                joints[i + 1] = joints[i] + axis * lengths[i];
             return;
         }
+
+        // First solve preserves the seeded pose while introducing the preferred bend.
         for (int pass = 0; pass < std::max(1, iterations); ++pass) {
             joints[JOINTS] = target;
             for (int i = JOINTS - 1; i >= 0; --i) {
@@ -63,24 +69,28 @@ struct TentacleRig {
                 if (len(d) < 0.001f) d = axis;
                 joints[i + 1] = joints[i] + d * lengths[i];
             }
-            // Bias internal joints toward an individual organic bend pole.
             for (int i = 1; i < JOINTS; ++i) {
-                float w = std::sin(3.14159265f * float(i) / JOINTS);
+                const float w = std::sin(3.14159265f * float(i) / JOINTS);
                 joints[i] += bendPole * (bend * w);
             }
         }
-        // Restore exact link lengths and anchored root after the bend bias.
-        joints[JOINTS] = target;
-        for (int i = JOINTS - 1; i >= 0; --i) {
-            V2 d = norm(joints[i] - joints[i + 1]);
-            if (len(d) < 0.001f) d = axis * -1.f;
-            joints[i] = joints[i + 1] + d * lengths[i];
-        }
-        joints[0] = root;
-        for (int i = 0; i < JOINTS; ++i) {
-            V2 d = norm(joints[i + 1] - joints[i]);
-            if (len(d) < 0.001f) d = axis;
-            joints[i + 1] = joints[i] + d * lengths[i];
+
+        // Settle without additional bend offsets. This converges both endpoint
+        // constraints after the artistic bend bias, avoiding visible tip drift.
+        const int settlePasses = std::max(32, std::max(1, iterations) * 8);
+        for (int pass = 0; pass < settlePasses; ++pass) {
+            joints[JOINTS] = target;
+            for (int i = JOINTS - 1; i >= 0; --i) {
+                V2 d = norm(joints[i] - joints[i + 1]);
+                if (len(d) < 0.001f) d = axis * -1.f;
+                joints[i] = joints[i + 1] + d * lengths[i];
+            }
+            joints[0] = root;
+            for (int i = 0; i < JOINTS; ++i) {
+                V2 d = norm(joints[i + 1] - joints[i]);
+                if (len(d) < 0.001f) d = axis;
+                joints[i + 1] = joints[i] + d * lengths[i];
+            }
         }
     }
 
@@ -90,5 +100,8 @@ struct TentacleRig {
             e = std::max(e, std::fabs(len(joints[i + 1] - joints[i]) - lengths[i]));
         return e;
     }
+
+    float rootError() const { return len(joints[0] - root); }
+    float targetError() const { return len(joints[JOINTS] - target); }
 };
 } // namespace bm
