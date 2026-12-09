@@ -48,7 +48,7 @@ jobs:
 
       - name: Capture transformation and boss poses
         env:
-          ALSOFT_DRIVERS: null
+          ALSOFT_DRIVERS: "null"
         run: |
           mkdir -p screenshots
           for morph in 1 2 3; do
