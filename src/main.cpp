@@ -404,10 +404,16 @@ static void drawEnemy(const Body& b, float ox, float oy, float t, float scale = 
         float ap = pi == 5 ? 0.f : ang[pi];
         V2 loc((pv[pi].x - ax0) * dirv * SC, (pv[pi].y - ay0) * SC);
         V2 w = rot(loc, a);
-        Rectangle src = {r.x, r.y, dirv > 0 ? r.w : -r.w, r.h};
-        float ox2 = pv[pi].x - r.x; if (dirv < 0) ox2 = r.w - ox2;
-        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), std::floor(r.w * SC + 0.5f), std::floor(r.h * SC + 0.5f)};
-        DrawTexturePro(tx, src, dst, Vector2{ox2 * SC, (pv[pi].y - r.y) * SC}, (a - ap * dirv) * 57.2958f, tint);
+        // Overlap adjacent cut-outs by two source pixels. The source art is one
+        // connected sprite; zero-overlap crops expose transparent cracks as soon
+        // as limbs rotate. Keep the authored pivot unchanged inside the expanded crop.
+        const int sx0 = std::max(0, (int)r.x - 2), sy0 = std::max(0, (int)r.y - 2);
+        const int sx1 = std::min((int)tw, (int)(r.x + r.w) + 2), sy1 = std::min((int)th, (int)(r.y + r.h) + 2);
+        const float rw = (float)(sx1 - sx0), rh = (float)(sy1 - sy0);
+        Rectangle src = {(float)sx0, (float)sy0, dirv > 0 ? rw : -rw, rh};
+        float ox2 = pv[pi].x - sx0; if (dirv < 0) ox2 = rw - ox2;
+        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), std::floor(rw * SC + 0.5f), std::floor(rh * SC + 0.5f)};
+        DrawTexturePro(tx, src, dst, Vector2{ox2 * SC, (pv[pi].y - sy0) * SC}, (a - ap * dirv) * 57.2958f, tint);
     };
     drawPart(1); drawPart(3); drawPart(5); drawPart(0); drawPart(4); drawPart(2);
     if (b.st == B_FLEE) { DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 2, 2, 4, C(255, 220, 60)); DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 8, 2, 1, C(255, 220, 60)); }
@@ -665,17 +671,22 @@ static void drawPlayer(float ox, float oy, float t) {
             const float partAngle = pi == 5 ? 0.f : ang[pi];
             V2 local((piv[pi].x - ax) * dir * sc, (piv[pi].y - ay) * sc);
             V2 world = rot(local, torsoTurn);
-            Rectangle source{r.x, r.y, dir > 0.f ? r.w : -r.w, r.h};
-            float pivotX = piv[pi].x - r.x;
-            if (dir < 0.f) pivotX = r.w - pivotX;
+            // Two-pixel crop overlap keeps the original sprite connected while
+            // its cut-out limbs rotate; without it every joint opens a visible gap.
+            const int sx0 = std::max(0, (int)r.x - 2), sy0 = std::max(0, (int)r.y - 2);
+            const int sx1 = std::min((int)tw, (int)(r.x + r.w) + 2), sy1 = std::min((int)th, (int)(r.y + r.h) + 2);
+            const float rw = (float)(sx1 - sx0), rh = (float)(sy1 - sy0);
+            Rectangle source{(float)sx0, (float)sy0, dir > 0.f ? rw : -rw, rh};
+            float pivotX = piv[pi].x - sx0;
+            if (dir < 0.f) pivotX = rw - pivotX;
             Rectangle dest{
                 std::floor(center.x + world.x + 0.5f),
-                std::floor(center.y + W.R + bob + world.y + 0.5f),
-                std::floor(r.w * sc + 0.5f),
-                std::floor(r.h * sc + 0.5f)
+                std::floor(center.y + bob + world.y + 0.5f),
+                std::floor(rw * sc + 0.5f),
+                std::floor(rh * sc + 0.5f)
             };
             DrawTexturePro(MT, source, dest,
-                Vector2{pivotX * sc, (piv[pi].y - r.y) * sc},
+                Vector2{pivotX * sc, (piv[pi].y - sy0) * sc},
                 (torsoTurn - partAngle * dir) * 57.2958f, morphTint);
         };
         // Back limbs first, then torso, head and front limbs for proper overlap.
