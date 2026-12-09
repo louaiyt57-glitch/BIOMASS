@@ -3,6 +3,7 @@
 #pragma once
 #include "game.h"
 #include <algorithm>
+#include <cmath>
 
 namespace bm {
 struct SpritePoseLimits {
@@ -29,5 +30,21 @@ inline void constrainSpritePose(Kind kind, float angles[5]) {
     const SpritePoseLimits limits = spritePoseLimits(kind);
     for (int i = 0; i < 5; ++i)
         angles[i] = std::max(limits.min[i], std::min(limits.max[i], angles[i]));
+}
+} // namespace bm
+
+namespace bm {
+// Stable interpolation for animated cut-out joints. Alpha is time-normalized by
+// the caller; invalid values are ignored to prevent a bad frame poisoning a pose.
+inline float blendPoseAngle(float current, float target, float alpha) {
+    if (!std::isfinite(current)) current = 0.f;
+    if (!std::isfinite(target)) target = current;
+    if (!std::isfinite(alpha)) alpha = 1.f;
+    alpha = std::max(0.f, std::min(1.f, alpha));
+    return current + (target - current) * alpha;
+}
+inline void blendSpritePose(float current[5], const float target[5], float alpha) {
+    for (int i = 0; i < 5; ++i)
+        current[i] = blendPoseAngle(current[i], target[i], alpha);
 }
 } // namespace bm
