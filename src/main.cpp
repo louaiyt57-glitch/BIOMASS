@@ -4,6 +4,7 @@
 #include "ui.h"
 #include "sprites.h"
 #include "sprites_enemies.h"
+#include "rig.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -452,6 +453,7 @@ static void loadSprites() {
     }
 }
 
+static TentacleRig gPlayerRigs[6];
 static void drawPlayer(float ox, float oy, float t) {
     (void)t;
     bool rage = W.rageT > 0;
@@ -459,15 +461,26 @@ static void drawPlayer(float ox, float oy, float t) {
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
     for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
+        // Build a render skeleton from the live physics pose. Physics remains
+        // authoritative for pinning/collisions; FABRIK supplies the bone chain
+        // that drives the existing tapered pixel-art stroke renderer.
+        TentacleRig& rig = gPlayerRigs[i];
+        rig.initialize(tt);
+        V2 axis = norm(tt.p[Tentacle::N] - tt.p[0]);
+        V2 perpendicular(-axis.y, axis.x);
+        V2 midOffset = tt.p[Tentacle::N / 2] - (tt.p[0] + tt.p[Tentacle::N]) * 0.5f;
+        float bendSide = dot(midOffset, perpendicular) >= 0 ? 1.f : -1.f;
+        rig.bend = 0.10f;
+        rig.solve(tt.p[0], tt.p[Tentacle::N], perpendicular * bendSide);
         for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
             float f = 1.f - (float)j / Tentacle::N;
             float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
-            Vector2 a = P(tt.p[j], ox, oy), b = P(tt.p[j + 1], ox, oy);
+            Vector2 a = P(rig.joints[j], ox, oy), b = P(rig.joints[j + 1], ox, oy);
             if (pass == 0) DrawLineEx(a, b, th + 2.f, line);
             else if (pass == 1) DrawLineEx(a, b, th, (j % 2) ? shade : fill);
             else DrawLineEx(Vector2{a.x, a.y - 1}, Vector2{b.x, b.y - 1}, std::max(1.f, th * 0.3f), hi);
         }
-        Vector2 tip = P(tt.p[Tentacle::N], ox, oy);
+        Vector2 tip = P(rig.joints[Tentacle::N], ox, oy);
         float tr = 2.5f + W.R * 0.07f;
         DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
         DrawCircle((int)tip.x - 1, (int)tip.y - 1, 1.f, hi);
