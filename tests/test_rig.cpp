@@ -37,6 +37,20 @@ int main() {
     assert(rig.targetError() < 0.05f);
     assert(rig.maxLengthError() < 0.02f);
 
+    // Stress rapid direction changes and a zero-length preferred bend vector.
+    // This catches unstable normalization and endpoint drift during fast movement.
+    for (int frame = 0; frame < 240; ++frame) {
+        const float angle = float(frame) * 0.173f;
+        const float radius = length * (0.72f + 0.08f * std::sin(angle * 0.37f));
+        const bm::V2 movingTarget = root + bm::V2(std::cos(angle), std::sin(angle)) * radius;
+        const bm::V2 pole = (frame % 3 == 0) ? bm::V2(0, 0)
+                           : (frame % 2 == 0) ? bm::V2(0, -1) : bm::V2(1, 0);
+        rig.solve(root, movingTarget, pole);
+        assert(rig.rootError() < 0.001f);
+        assert(rig.targetError() < 0.05f);
+        assert(rig.maxLengthError() < 0.02f);
+    }
+
     // Unreachable targets extend along the target direction without stretching links.
     const bm::V2 farTarget(10000, 0);
     rig.solve(bm::V2(0, 0), farTarget, bm::V2(0, 1));
