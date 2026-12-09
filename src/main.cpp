@@ -508,41 +508,118 @@ static void drawPlayer(float ox, float oy, float t) {
     Color tint = WHITE;
     if (rage) tint = C(255, 120, 190);
     if (W.hurt > 0) tint = C(255, 150, 150);
-    if (W.morph > 0) {      // شكل التحوّل: صورة الوحش كاملة (بلا تقطيع) بحركة جسم كامل: مشي، قفز، ضربة، تحليق، دوران
-        static const int msi[4] = {0, 9, 6, 8};           // رسم التجربة / المتحوّل / العين
-        static const float bR[4] = {1, 7.f, 16.f, 10.f};
-        const Texture2D& MT = gEn[msi[W.morph]]; float k = W.R / bR[W.morph];
-        float mw = (float)MT.width * k, mh = (float)MT.height * k;
-        bool eyeF = W.morph == 3, run = (W.onGround || eyeF) && std::fabs(W.vel.x) > 8.f;
-        float ph = W.stepPhase * 3.14159f;
-        float bob = 0, ssx = 1, ssy = 1, rot = 0;
-        if (eyeF) {
-            bob = std::sin(t * 3.f) * 2.5f; ssy += std::sin(t * 6.f) * 0.025f; ssx -= std::sin(t * 6.f) * 0.025f;
-            rot = clampf(W.vel.x * 0.004f, -0.35f, 0.35f) * (W.facing >= 0 ? 1.f : 1.f);
-            if (W.spinT > 0) rot = W.spinAng;
+    if (W.morph > 0) {
+        // Each unlocked form reuses its own boss cut-out skeleton and original sprite.
+        // The art is not redrawn: head, arms, legs and torso rotate around authored pivots.
+        static const Kind morphKind[4] = {HUMAN, ELITE, MUTANT, CONTAIN};
+        static const int morphSprite[4] = {0, 9, 6, 8};
+        static const float morphBaseR[4] = {1.f, 7.f, 16.f, 10.f};
+        const Kind sk = morphKind[W.morph];
+        const Texture2D& MT = gEn[morphSprite[W.morph]];
+        const float sc = W.R / morphBaseR[W.morph];
+        const float tw = (float)MT.width, th = (float)MT.height;
+        const bool eyeF = W.morph == 3;
+        const bool run = (W.onGround || eyeF) && std::fabs(W.vel.x) > 8.f;
+        const float ph = W.stepPhase * 3.14159265f;
+        const float move = run ? std::sin(ph) : 0.f;
+        float ang[5] = {0, 0, 0, 0, 0};
+        float bob = eyeF ? std::sin(t * 3.f) * 2.5f : 0.f;
+        float torsoTurn = 0.f;
+        if (run) {
+            ang[1] = -move * (W.morph == 2 ? 0.72f : 0.58f);
+            ang[2] =  move * (W.morph == 2 ? 0.72f : 0.58f);
+            ang[3] =  move * 0.72f;
+            ang[4] = -move * 0.72f;
+            bob += -std::fabs(move) * 2.4f;
+            torsoTurn = clampf(std::fabs(W.vel.x) * 0.0014f, 0.f, 0.12f) * W.facing;
         } else {
-            if (run) { bob = -std::fabs(std::sin(ph)) * 2.6f; ssy += 0.05f * std::sin(ph * 2.f); ssx -= 0.04f * std::sin(ph * 2.f); rot = clampf(std::fabs(W.vel.x) * 0.0016f, 0.f, 0.14f) * W.facing; }
-            else { float br = std::sin(t * 2.4f) * 0.022f; ssy += br; ssx -= br * 0.6f; }
-            if (!W.onGround) { float st = clampf(-W.vel.y / 500.f, -0.12f, 0.16f); ssy += st; ssx -= st * 0.6f; }
-            ssy -= W.landSquash * 0.2f; ssx += W.landSquash * 0.16f;
-            if (W.atkT > 0) { float a2 = W.atkT / 0.2f; ssx += (a2 > 0.7f ? -0.1f : 0.16f) * std::fabs(W.atkDir.x); rot += W.facing * (a2 > 0.7f ? -0.12f : 0.2f) * std::fabs(W.atkDir.x); }
-            if (W.dashT > 0) { ssx *= 1.22f; ssy *= 0.86f; rot = W.facing * 0.3f; }
+            ang[1] = 0.10f * std::sin(t * 2.1f + W.pos.x * 0.01f);
+            ang[2] = -ang[1];
         }
-        float dw = std::floor(mw * ssx + 0.5f), dh = std::floor(mh * ssy + 0.5f);
-        Rectangle msrc = {0, 0, W.facing >= 0 ? (float)MT.width : -(float)MT.width, (float)MT.height};
-        Color mt = W.hurt > 0 ? C(255, 150, 150) : ((W.rageT > 0 || W.hasteT > 0) ? C(255, 215, 225) : WHITE);
-        if (eyeF) DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh * 0.5f}, rot * 57.2958f, mt);
-        else DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh}, rot * 57.2958f, mt);
-        if (W.morphFlash > 0) DrawCircleGradient((int)c.x, (int)c.y, 30 + (int)(W.morphFlash * 40), C(255, 255, 255, (int)(150 * W.morphFlash)), C(255, 60, 60, 0));
-        if (W.spinT > 0) {
-            for (int q = 0; q < 6; q++) { float aa = W.spinAng + q * 1.0472f; float r0 = W.R + 4, r1 = W.R + 26;
-                DrawLineEx(Vector2{c.x + std::cos(aa) * r0, c.y + std::sin(aa) * r0}, Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, 2.f, C(255, 235, 240, 220));
-                DrawLineEx(Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, Vector2{c.x + std::cos(aa + 0.35f) * (r1 - 5), c.y + std::sin(aa + 0.35f) * (r1 - 5)}, 2.f, C(255, 90, 110, 200)); }
-            DrawCircleLines((int)c.x, (int)c.y, W.R + 26.f, C(255, 90, 110, 120));
+        if (!W.onGround && !eyeF) {
+            const bool rising = W.vel.y < -20.f;
+            ang[1] += rising ? 0.85f : 0.35f;
+            ang[2] += rising ? 1.05f : 0.55f;
+            ang[3] += rising ? 0.45f : -0.35f;
+            ang[4] += rising ? 0.25f : 0.55f;
+            bob += rising ? -1.2f : 0.5f;
+        }
+        if (W.atkT > 0.f) {
+            const float phase = 1.f - W.atkT / 0.2f;
+            const float windup = phase < 0.42f ? phase / 0.42f : (1.f - phase) / 0.58f;
+            const float strike = phase >= 0.42f ? 1.f : 0.f;
+            ang[0] = -0.12f * windup;
+            ang[1] += -0.45f * windup + 1.55f * strike;
+            ang[2] += -0.35f * windup + 1.25f * strike;
+            torsoTurn += -W.facing * 0.12f * windup + W.facing * 0.18f * strike;
+        }
+        if (W.dashT > 0.f) {
+            ang[1] = -0.35f; ang[2] = 0.95f;
+            ang[3] = -0.25f; ang[4] = 0.35f;
+            torsoTurn = W.facing * 0.24f;
+        }
+        if (W.morph == 2 && W.rageT > 0.f) {
+            const float pulse = std::sin(t * 18.f);
+            ang[1] = 1.05f + pulse * 0.12f;
+            ang[2] = 1.05f - pulse * 0.12f;
+            ang[0] = -0.18f;
+            bob += std::sin(t * 9.f) * 0.8f;
+        }
+        if (eyeF) {
+            ang[1] = 0.55f + 0.42f * std::sin(t * 14.f);
+            ang[2] = 0.55f - 0.42f * std::sin(t * 14.f);
+            if (W.spinT > 0.f) torsoTurn = W.spinAng;
+            else torsoTurn = clampf(W.vel.x * 0.0035f, -0.3f, 0.3f);
+        }
+        bm::constrainSpritePose(sk, ang);
+        PRect PR[6]; V2 piv[6]; partRects(sk, MT.width, MT.height, PR, piv);
+        const float dir = W.facing >= 0.f ? 1.f : -1.f;
+        const float ax = tw * 0.5f, ay = th - 1.f - morphBaseR[W.morph];
+        const Vector2 center = P(W.pos, ox, oy);
+        Color morphTint = W.hurt > 0.f ? C(255, 150, 150) :
+            ((W.rageT > 0.f || W.hasteT > 0.f) ? C(255, 215, 225) : WHITE);
+        auto drawMorphPart = [&](int pi) {
+            const PRect& r = PR[pi];
+            if (!r.ok || r.w <= 0.f || r.h <= 0.f) return;
+            const float partAngle = pi == 5 ? 0.f : ang[pi];
+            V2 local((piv[pi].x - ax) * dir * sc, (piv[pi].y - ay) * sc);
+            V2 world = rot(local, torsoTurn);
+            Rectangle source{r.x, r.y, dir > 0.f ? r.w : -r.w, r.h};
+            float pivotX = piv[pi].x - r.x;
+            if (dir < 0.f) pivotX = r.w - pivotX;
+            Rectangle dest{
+                std::floor(center.x + world.x + 0.5f),
+                std::floor(center.y + W.R + bob + world.y + 0.5f),
+                std::floor(r.w * sc + 0.5f),
+                std::floor(r.h * sc + 0.5f)
+            };
+            DrawTexturePro(MT, source, dest,
+                Vector2{pivotX * sc, (piv[pi].y - r.y) * sc},
+                (torsoTurn - partAngle * dir) * 57.2958f, morphTint);
+        };
+        // Back limbs first, then torso, head and front limbs for proper overlap.
+        drawMorphPart(1); drawMorphPart(3); drawMorphPart(5);
+        drawMorphPart(0); drawMorphPart(4); drawMorphPart(2);
+        if (W.morphFlash > 0.f)
+            DrawCircleGradient((int)center.x, (int)center.y,
+                30 + (int)(W.morphFlash * 40),
+                C(255, 255, 255, (int)(150 * W.morphFlash)), C(255, 60, 60, 0));
+        if (W.spinT > 0.f) {
+            for (int q = 0; q < 6; q++) {
+                float aa = W.spinAng + q * 1.0472f;
+                float r0 = W.R + 4.f, r1 = W.R + 26.f;
+                DrawLineEx(Vector2{center.x + std::cos(aa) * r0, center.y + std::sin(aa) * r0},
+                           Vector2{center.x + std::cos(aa) * r1, center.y + std::sin(aa) * r1},
+                           2.f, C(255, 235, 240, 220));
+                DrawLineEx(Vector2{center.x + std::cos(aa) * r1, center.y + std::sin(aa) * r1},
+                           Vector2{center.x + std::cos(aa + 0.35f) * (r1 - 5), center.y + std::sin(aa + 0.35f) * (r1 - 5)},
+                           2.f, C(255, 90, 110, 200));
+            }
+            DrawCircleLines((int)center.x, (int)center.y, W.R + 26.f, C(255, 90, 110, 120));
         }
         return;
     }
-    DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh}, tilt * 57.2958f, tint);
+
 }
 
 // ------------------------------------------------------------ إضاءة وتأثيرات
