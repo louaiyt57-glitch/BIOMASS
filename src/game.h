@@ -198,7 +198,7 @@ struct World {
     void setMorph(int m) {
         if (m < 0 || m > 3 || (m > 0 && !(unlocked & (1 << (m - 1))))) return;
         if (held >= 0 && held < (int)bodies.size()) { bodies[held].st = B_THROWN; } held = -1; heldArm = -1; spinT = 0;
-        morph = m; R = formR(); morphFlash = 0.8f; burst(pos, 30, 150, 0, 0.8f); shake = std::max(shake, 6.f); emit(SFX_LEVELUP);
+        morph = m; R = formR(); abilityPose = 0; abilityPoseT = 0; morphFlash = 0.8f; burst(pos, 30, 150, 0, 0.8f); shake = std::max(shake, 6.f); emit(SFX_LEVELUP);
         static const char* const nm[4] = {"MONSTER", "EXPERIMENT FORM (slim): 1 blink 2 blade-storm 3 haste", "MUTANT FORM (muscle): 1 charge 2 mega-slam 3 rage", "EYE FORM (flying): jump = fly, 1 dash 2 SPIN-BLADES 3 overload"};
         msg = nm[m]; msgT = 2.f;
     }
