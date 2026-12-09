@@ -361,8 +361,8 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     }
     if (b.kind == ELITE) {
         // Elite boss: compact blade guard, cross-body strike, then recovery pose.
-        if (b.phase == 1) { ang[0] = -0.12f; ang[1] = 1.85f; ang[2] = 0.25f; ang[3] = -0.25f; ang[4] = 0.15f; }
-        else if (b.phase == 2) { ang[0] = 0.22f; ang[1] = -0.35f; ang[2] = 2.25f; ang[3] = 0.2f; ang[4] = -0.3f; }
+        if (b.shots > 0) { ang[0] = -0.08f; ang[1] = 0.35f; ang[2] = 1.45f; }
+        if (b.hitCd > 0.45f) { ang[0] = 0.28f; ang[1] = 1.95f; ang[2] = 1.95f; ang[3] = -0.2f; ang[4] = -0.2f; }
     }
     if (b.kind == SPIDER && b.grounded <= 0) { ang[3] = 0.8f; ang[4] = -0.8f; }
     if (b.kind == EXPERIMENT && !moving) { ang[1] = 0.3f * std::sin(t * 5.f + b.pos.x); ang[2] = -ang[1]; }
