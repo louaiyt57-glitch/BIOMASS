@@ -42,12 +42,12 @@ int main() {
     float cd = v.cdDash; Input d; d.ab1 = true; d.ax = 1; v.update(1/60.f, d);
     CHECK(v.cdDash > cd && v.vel.x > 200, "dash vx=%.0f", v.vel.x);
     // التطور: 10 التهامات = المستوى 5 (الشكل 2)، 34 = المستوى 10 (الشكل 3)
-    World ev; ev.init(); arena(ev); ev.bodies.clear(); run(ev, 1, idle);
+    World ev; ev.init(); arena(ev); ev.bodies.clear(); CHECK(ev.nT == 6, "base form has six tentacles nT=%d", ev.nT); run(ev, 1, idle);
     for (int k = 0; k < 34; k++) {
         ev.spawn(HUMAN, ev.pos.x + 18, 160.f); ev.throwLock = 0;
         Input a; a.grab = true; ev.update(1/60.f, a); run(ev, 0.2f, idle);
         if (ev.held >= 0) { Input e2; e2.eat = true; ev.update(1/60.f, e2); }
-        if (k == 9) CHECK(ev.level == 5 && ev.form() == 1 && ev.nT == 5, "lvl=%d form=%d nT=%d", ev.level, ev.form(), ev.nT);
+        if (k == 9) CHECK(ev.level == 5 && ev.form() == 1 && ev.nT == 6, "lvl=%d form=%d nT=%d", ev.level, ev.form(), ev.nT);
         ev.hp = ev.maxHp;
     }
     CHECK(ev.level == 10 && ev.form() == 2 && ev.nT == 6, "lvl=%d form=%d nT=%d eaten=%d", ev.level, ev.form(), ev.nT, ev.eaten);
