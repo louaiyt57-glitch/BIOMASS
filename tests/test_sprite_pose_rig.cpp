@@ -23,5 +23,15 @@ int main() {
         assert(contain[i] >= cl.min[i] - 1e-6f);
         assert(contain[i] <= cl.max[i] + 1e-6f);
     }
+    float pose[5] = {0, 0, 0, 0, 0};
+    const float target[5] = {1, -1, 0.5f, 2, -2};
+    bm::blendSpritePose(pose, target, 0.25f);
+    for (int i = 0; i < 5; ++i) assert(std::fabs(pose[i] - target[i] * 0.25f) < 1e-6f);
+    bm::blendSpritePose(pose, target, 5.f);
+    for (int i = 0; i < 5; ++i) assert(std::fabs(pose[i] - target[i]) < 1e-6f);
+    assert(std::fabs(bm::blendPoseAngle(0.f, 1.f, -2.f)) < 1e-6f);
+    assert(std::fabs(bm::blendPoseAngle(0.f, 1.f, 2.f) - 1.f) < 1e-6f);
+    assert(std::isfinite(bm::blendPoseAngle(0.f, NAN, 0.5f)));
+    assert(std::isfinite(bm::blendPoseAngle(INFINITY, 1.f, 0.5f)));
     return 0;
 }
