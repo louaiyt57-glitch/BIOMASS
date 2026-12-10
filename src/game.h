@@ -395,11 +395,22 @@ struct World {
         }
     }
 
+    int bossFormBit(Kind k) const {
+        // لا تُفتح الهيئة عند القتل؛ يلزم استهلاك بقايا الزعيم أولاً.
+        if (k == ELITE) return 1;
+        if (k == MUTANT) return 2;
+        if (k == CONTAIN) return 4;
+        return 0;
+    }
     void killBody(Body& b) {
         if (b.kind == BARREL) { b.alive = false; explode(b.pos, 62, 340, 38); return; }
         if (b.st != B_DEAD) {
             b.st = B_DEAD; burst(b.pos, info(b.kind).boss ? 40 : 10, info(b.kind).boss ? 140 : 90, 0, 0.8f);
-            if (info(b.kind).boss) { unlocked |= b.kind == ELITE ? 1 : b.kind == MUTANT ? 2 : 4;   /* 1 تجربة، 2 متحوّل، 4 عين */ bossesDown++; emit(SFX_BOSS_DOWN); shake = 12; { msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Form unlocked - press FORM (T)"; msgT = 3.f; } }
+            if (info(b.kind).boss) {
+                bossesDown++; emit(SFX_BOSS_DOWN); shake = 12;
+                msg = std::string(KIND_NAME[b.kind]) + " DEFEATED! Approach the biomass and EAT to assimilate its form.";
+                msgT = 4.f;
+            }
         }
         if (&b == (held >= 0 && held < (int)bodies.size() ? &bodies[held] : nullptr)) held = -1;
     }
@@ -649,19 +660,37 @@ struct World {
                 emit(SFX_THROW);
             }
         }
-        // --- أكل ---
-        if (in.eat && held >= 0 && bodies[held].kind != BARREL) {
-            Body& b = bodies[held];
-            int w = info(b.kind).edible;
-            if (w <= 0) { if (msgT <= 0) showMsg("Machines can't be eaten - throw it!", 1.2f); }
-            else {
-                bool bossEat = info(b.kind).boss;
-                b.alive = false; burst(b.pos, bossEat ? 40 : 18, 110, 0, 0.9f); emit(SFX_EAT);
-                held = -1; heldArm = -1; eaten += w; hp = std::min(maxHp, hp + 28.f * w); throwLock = 0.2f;
-                static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
-                int lv0 = level;
-                while (level < 10 && eaten >= need[level - 1]) setLevel(level + 1);
-                if (level == lv0) showMsg(bossEat ? "BOSS DEVOURED! Huge power!" : "Devoured! +HP", 1.2f);
+        // --- أكل / امتصاص بقايا الزعماء ---
+        if (in.eat) {
+            int remnant = -1; float nearest = reach + 24.f;
+            for (int i = 0; i < (int)bodies.size(); ++i) {
+                const Body& candidate = bodies[i];
+                if (!candidate.alive || candidate.st != B_DEAD || !info(candidate.kind).boss || bossFormBit(candidate.kind) == 0) continue;
+                float d = len(candidate.pos - pos);
+                if (d < nearest) { nearest = d; remnant = i; }
+            }
+            if (remnant >= 0) {
+                Body& boss = bodies[remnant];
+                const int bit = bossFormBit(boss.kind);
+                boss.alive = false;
+                unlocked |= bit;
+                burst(boss.pos, 54, 145, 0, 1.1f); emit(SFX_EAT); emit(SFX_LEVELUP);
+                held = -1; heldArm = -1; throwLock = 0.45f;
+                morphFlash = 1.1f; shake = std::max(shake, 8.f);
+                msg = std::string("BOSS ASSIMILATED! ") + KIND_NAME[boss.kind] + " FORM UNLOCKED - press FORM (T)";
+                msgT = 3.5f;
+            } else if (held >= 0 && held < (int)bodies.size() && bodies[held].kind != BARREL) {
+                Body& b = bodies[held];
+                int w = info(b.kind).edible;
+                if (w <= 0) { if (msgT <= 0) showMsg("Machines can't be eaten - throw it!", 1.2f); }
+                else {
+                    b.alive = false; burst(b.pos, 18, 110, 0, 0.9f); emit(SFX_EAT);
+                    held = -1; heldArm = -1; eaten += w; hp = std::min(maxHp, hp + 28.f * w); throwLock = 0.2f;
+                    static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
+                    int lv0 = level;
+                    while (level < 10 && eaten >= need[level - 1]) setLevel(level + 1);
+                    if (level == lv0) showMsg("Devoured! +HP", 1.2f);
+                }
             }
         }
         // --- قدرات ---
