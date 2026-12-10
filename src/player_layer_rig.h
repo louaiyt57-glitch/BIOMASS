@@ -22,6 +22,7 @@ enum PlayerLayerSlot : uint8_t {
 
 struct PlayerTransform {
     V2 position{};
+    V2 pivot{}; // Authored pivot in this layer's own source-pixel coordinates.
     float rotation = 0.f;
     float scaleX = 1.f, scaleY = 1.f;
 };
@@ -109,13 +110,14 @@ struct PlayerLayerRig {
         PlayerTransform t;
         t.position = pose.joints[joint] + V2(layer.localOffset.x * pose.facing,
                                              layer.localOffset.y);
+        t.pivot = layer.pivot;
         t.rotation = pose.angles[joint] * pose.facing;
         t.scaleX = pose.facing;
         t.scaleY = 1.f;
         return t;
     }
 
-    // Equipment uses the exact same joint transform as the body layer it covers.
+    // Equipment shares its host's joint and offset, but retains its own image pivot.
     PlayerTransform equipmentTransform(const PlayerRigPose& pose,
                                        const PlayerLayerBinding& equipmentLayer,
                                        const PlayerLayerBinding& hostLayer) const {
