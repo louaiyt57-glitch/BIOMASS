@@ -91,6 +91,38 @@ int main() {
               "surface friction preserves motion normal to the wall");
     }
 
+    // ===== اتجاه ارتكاز المجس يطابق وجه البلاطة لا زاوية شعاع البحث =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        const int tx = 20, ty = 20;
+        w.tiles[ty][tx] = SOLID;
+        const V2 hits[4] = {
+            V2(tx * TILE, ty * TILE + 8.f),
+            V2((tx + 1) * TILE, ty * TILE + 8.f),
+            V2(tx * TILE + 8.f, ty * TILE),
+            V2(tx * TILE + 8.f, (ty + 1) * TILE)
+        };
+        const V2 sources[4] = {
+            hits[0] + V2(-24.f, -12.f),
+            hits[1] + V2(24.f, 12.f),
+            hits[2] + V2(12.f, -24.f),
+            hits[3] + V2(-12.f, 24.f)
+        };
+        const V2 expected[4] = {
+            V2(-1.f, 0.f), V2(1.f, 0.f), V2(0.f, -1.f), V2(0.f, 1.f)
+        };
+        for (int i = 0; i < 4; ++i) {
+            Tentacle anchor;
+            w.setPin(anchor, hits[i], sources[i]);
+            CHECK(len(anchor.pinNormal - expected[i]) < 0.001f,
+                  "surface normal is cardinal for face %d (%.2f,%.2f)",
+                  i, anchor.pinNormal.x, anchor.pinNormal.y);
+            CHECK(!w.solidPx(anchor.pin), "anchor remains outside face %d", i);
+            CHECK(w.pinStillAttached(anchor), "anchor detects supporting tile on face %d", i);
+        }
+    }
+
     // ===== انتقال جذر المجس مع حركة الجسم دون فقدان تاريخ Verlet =====
     {
         World w; w.init();
