@@ -775,6 +775,32 @@ int main() {
         drawExit(ox, oy, W.time);
         for (auto& b : W.bodies) {
             if (!b.alive) continue;
+            // تحذيرات هجمات الزعماء تظهر قبل/أثناء الحركة الخطرة ولا تستبدل منطق التصادم.
+            if (b.kind == MUTANT && b.st != B_DEAD && b.phase == 1) {
+                Vector2 c = P(b.pos, ox, oy);
+                float pulse = 0.5f + 0.5f * std::sin((float)W.time * 30.f);
+                Color warn = C(255, 55, 65, (unsigned char)(110.f + pulse * 120.f));
+                float dir = b.face >= 0 ? 1.f : -1.f;
+                Vector2 start{c.x + dir * (b.r + 5.f), c.y + b.r + 2.f};
+                Vector2 end{start.x + dir * 112.f, start.y};
+                DrawLineEx(Vector2{start.x, start.y + 3.f}, Vector2{end.x, end.y + 3.f}, 7.f,
+                           C(255, 20, 42, (unsigned char)(30.f + pulse * 45.f)));
+                for (int mark = 0; mark < 4; ++mark) {
+                    float x = start.x + dir * (18.f + mark * 25.f);
+                    DrawLineEx(Vector2{x, start.y - 4.f}, Vector2{x + dir * 9.f, start.y}, 2.2f, warn);
+                    DrawLineEx(Vector2{x + dir * 9.f, start.y}, Vector2{x, start.y + 4.f}, 2.2f, warn);
+                }
+            }
+            if (b.kind == CONTAIN && b.st != B_DEAD && b.phase == 1) {
+                Vector2 target = P(W.pos, ox, oy);
+                float pulse = 0.5f + 0.5f * std::sin((float)W.time * 24.f);
+                float radius = 13.f + pulse * 5.f;
+                Color warn = C(255, 42, 75, (unsigned char)(130.f + pulse * 110.f));
+                DrawCircleLines((int)target.x, (int)target.y + 5, radius, warn);
+                DrawCircleLines((int)target.x, (int)target.y + 5, radius + 5.f, C(255, 35, 65, 75));
+                DrawLineEx(Vector2{target.x - 4.f, target.y + 5.f}, Vector2{target.x + 4.f, target.y + 5.f}, 1.5f, warn);
+                DrawLineEx(Vector2{target.x, target.y + 1.f}, Vector2{target.x, target.y + 9.f}, 1.5f, warn);
+            }
             if (b.kind == BARREL) drawBarrel(b, ox, oy);
             else drawEnemy(b, ox, oy, (float)W.time);
             // تحذير مرئي لموجة ELITE الأرضية؛ نطاق الرسم يطابق نطاق الضرر في AI.
