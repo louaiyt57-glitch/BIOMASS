@@ -52,10 +52,10 @@ jobs:
         run: |
           mkdir -p screenshots
           for morph in 0 1 2 3; do
-            BM_MORPH=$morph BM_CAPTURE_FRAMES=120 BM_CAPTURE_EVERY=30 BM_CAPTURE=screenshots/morph-$morph.png xvfb-run -a ./build/biomass
+            BM_MORPH=$morph BM_CAPTURE_SCRIPT=1 BM_CAPTURE_FRAMES=360 BM_CAPTURE_EVERY=45 BM_CAPTURE=screenshots/morph-$morph.png xvfb-run -a ./build/biomass
           done
           BM_DEMO=1 BM_CAPTURE_FRAMES=120 BM_CAPTURE=screenshots/boss-roster.png xvfb-run -a ./build/biomass
-          BM_MORPH=3 BM_SPIN=1 BM_CAPTURE_FRAMES=120 BM_CAPTURE=screenshots/eye-spin.png xvfb-run -a ./build/biomass
+          BM_MORPH=3 BM_SPIN=1 BM_CAPTURE_SCRIPT=1 BM_CAPTURE_FRAMES=360 BM_CAPTURE_EVERY=45 BM_CAPTURE=screenshots/eye-spin.png xvfb-run -a ./build/biomass
 
       - name: Upload visual QA captures
         uses: actions/upload-artifact@v4
