@@ -4,6 +4,8 @@ name: build
 # Run the full build, gameplay capture, and test suite manually at the final QA gate.
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/organic-tentacle-rig-latest]
 
 permissions:
   contents: read
