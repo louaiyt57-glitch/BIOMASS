@@ -159,6 +159,8 @@ struct Tentacle {
     float cd = 0;
     V2 target;
     float seg = 0, age = 0, fade = 1;
+    // Tunable articulated-chain parameters; each tentacle keeps its own response.
+    float damping = 0.97f, stretchLimit = 1.25f, bendSmoothing = 0.40f;
 };
 struct Particle { V2 p, v; float life, max; uint8_t kind; };   // kind 0 دم/سائل، 1 شرر، 2 دخان
 struct Bullet { V2 p, v; float life; float dmg = 6; };
@@ -799,7 +801,7 @@ struct World {
             float seg = tt.seg;
             // فيرليه
             for (int j = 1; j <= Tentacle::N; j++) {
-                V2 cur = tt.p[j], vv = (cur - tt.q[j]) * 0.97f;
+                V2 cur = tt.p[j], vv = (cur - tt.q[j]) * tt.damping;
                 tt.q[j] = cur;
                 tt.p[j] = cur + vv + V2(0, ((leg || tt.pinned) ? 260.f : -60.f) * dt * dt);
                 if (j == Tentacle::N && !tt.pinned && !arm) tt.p[j] += (tt.target - tt.p[j]) * clampf((i == manualIdx ? 16.f : (aimOn && !leg ? 11.f : 7.f)) * dt, 0, 1);
@@ -820,12 +822,12 @@ struct World {
             }
             // تنعيم الانحناء كي تبدو المجسات منحنية مثل الرسم لا خطوطاً مكسورة
             for (int pass = 0; pass < 2; pass++)
-                for (int j = 1; j < Tentacle::N; j++) tt.p[j] += ((tt.p[j - 1] + tt.p[j + 1]) * 0.5f - tt.p[j]) * 0.4f;
+                for (int j = 1; j < Tentacle::N; j++) tt.p[j] += ((tt.p[j - 1] + tt.p[j + 1]) * 0.5f - tt.p[j]) * tt.bendSmoothing;
             for (int j = 1; j < Tentacle::N; j++)
                 for (int k = 0; k < 5 && solidPx(tt.p[j]); k++) tt.p[j] = (tt.p[j] + tt.p[j - 1]) * 0.5f;
             // أمان: لو بعدت أي نقطة أكثر من الطول الكامل عن الجذر، اسحبها
             for (int j = 1; j <= Tentacle::N; j++) {
-                V2 d = tt.p[j] - tt.p[0]; float l = len(d), mxl = seg * j * 1.25f + 2.f;
+                V2 d = tt.p[j] - tt.p[0]; float l = len(d), mxl = seg * j * tt.stretchLimit + 2.f;
                 if (l > mxl && !(j == Tentacle::N && (tt.pinned || arm))) { tt.p[j] = tt.p[0] + d * (mxl / l); tt.q[j] = tt.p[j]; }
             }
         }
