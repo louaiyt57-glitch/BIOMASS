@@ -156,6 +156,7 @@ struct Tentacle {
     V2 p[N + 1], q[N + 1];
     bool pinned = false;
     V2 pin, pinNormal;
+    V2 rootPrev;
     float cd = 0;
     V2 target;
     float seg = 0, age = 0, fade = 1;
@@ -298,6 +299,7 @@ struct World {
             tt.bendSmoothing = 0.32f + 0.025f * (i % 4);
             tt.age = 0.f; tt.fade = 1.f;
             tt.pin = pos; tt.pinNormal = V2(0, -1); tt.target = pos;
+            tt.rootPrev = rootPos();
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
         }
         showMsg("ESCAPE! Fight through the lab - go deeper, find the exit", 4.5f);
@@ -834,9 +836,23 @@ struct World {
         return solidPx(fallback) ? p : fallback;
     }
 
+    // Carry the Verlet chain with the moving body root. Without this
+    // translation inheritance, the body can move away while the chain's
+    // history remains in world space, making the appendage look detached.
+    void carryTentacleRoot(Tentacle& tt, V2 root) {
+        V2 delta = root - tt.rootPrev;
+        for (int j = 1; j <= Tentacle::N; j++) {
+            tt.p[j] += delta;
+            tt.q[j] += delta;
+        }
+        tt.rootPrev = root;
+    }
+
     void stepTentacles(float dt) {
         for (int i = 0; i < nT; i++) {
             Tentacle& tt = t[i];
+            V2 rootNow = rootPos();
+            carryTentacleRoot(tt, rootNow);
             float full = reach / Tentacle::N * 1.12f;
             bool arm = isHeldArm(i), leg = isAutoLeg(i);
             float want = full;
@@ -861,9 +877,9 @@ struct World {
                 if (j == Tentacle::N && !tt.pinned && !arm) tt.p[j] += (tt.target - tt.p[j]) * clampf((i == manualIdx ? 16.f : (aimOn && !leg ? 11.f : 7.f)) * dt, 0, 1);
             }
             for (int it = 0; it < 8; it++) {
-                tt.p[0] = rootPos();
-                if (tt.pinned) tt.p[Tentacle::N] = tt.pin;
-                if (arm) tt.p[Tentacle::N] = bodies[held].pos;
+                tt.p[0] = rootNow;
+                if (tt.pinned) tt.p[Tentacle::N] = tt.q[Tentacle::N] = tt.pin;
+                if (arm) tt.p[Tentacle::N] = tt.q[Tentacle::N] = bodies[held].pos;
                 for (int j = 0; j < Tentacle::N; j++) {
                     V2 d = tt.p[j + 1] - tt.p[j]; float l = len(d); if (l < 1e-4f) continue;
                     float diff = (l - seg) / l;
