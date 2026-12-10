@@ -788,6 +788,22 @@ struct World {
     bool isAutoLeg(int i) const { return i >= 1 && i <= 3 && i != manualIdx; }
     bool stillSolid(V2 p) const { return solidPx(p + V2(0, 0.5f)) || solidPx(p + V2(0.5f, 0)) || solidPx(p - V2(0, 0.5f)) || solidPx(p - V2(0.5f, 0)) || solidPx(p); }
 
+    // Keep articulated joints outside solid tiles. Search outward from the
+    // previous joint first, so a joint slides along a wall instead of snapping
+    // through it or being pulled across the whole segment.
+    V2 clearTentacleJoint(V2 p, V2 fallback) const {
+        if (!solidPx(p)) return p;
+        for (int ring = 1; ring <= 8; ++ring) {
+            const float radius = ring * 2.0f;
+            for (int k = 0; k < 16; ++k) {
+                const float a = (6.28318530718f * k) / 16.0f;
+                V2 candidate = p + V2(std::cos(a), std::sin(a)) * radius;
+                if (!solidPx(candidate)) return candidate;
+            }
+        }
+        return solidPx(fallback) ? p : fallback;
+    }
+
     void stepTentacles(float dt) {
         for (int i = 0; i < nT; i++) {
             Tentacle& tt = t[i];
@@ -823,8 +839,34 @@ struct World {
             // تنعيم الانحناء كي تبدو المجسات منحنية مثل الرسم لا خطوطاً مكسورة
             for (int pass = 0; pass < 2; pass++)
                 for (int j = 1; j < Tentacle::N; j++) tt.p[j] += ((tt.p[j - 1] + tt.p[j + 1]) * 0.5f - tt.p[j]) * tt.bendSmoothing;
-            for (int j = 1; j < Tentacle::N; j++)
-                for (int k = 0; k < 5 && solidPx(tt.p[j]); k++) tt.p[j] = (tt.p[j] + tt.p[j - 1]) * 0.5f;
+            // Resolve every interior joint against the tile map after smoothing.
+            // Updating previous positions as well prevents collision correction
+            // from injecting a large Verlet velocity on the following frame.
+            for (int j = 1; j < Tentacle::N; j++) {
+                V2 before = tt.p[j];
+                tt.p[j] = clearTentacleJoint(tt.p[j], tt.p[j - 1]);
+                if (tt.p[j].x != before.x || tt.p[j].y != before.y) tt.q[j] = tt.p[j];
+            }
+            // Guard long links too: sample between adjacent joints so a fast
+            // moving chain cannot skip through a thin wall between frames.
+            for (int j = 1; j < Tentacle::N; j++) {
+                V2 a = tt.p[j - 1], b = tt.p[j], d = b - a;
+                float distance = len(d);
+                int samples = std::max(1, (int)std::ceil(distance / 4.f));
+                for (int s = 1; s < samples; ++s) {
+                    V2 sample = a + d * ((float)s / samples);
+                    if (solidPx(sample)) {
+                        V2 tangent = V2(-d.y, d.x);
+                        V2 side = norm(tangent);
+                        V2 c1 = clearTentacleJoint(sample + side * 3.f, a);
+                        V2 c2 = clearTentacleJoint(sample - side * 3.f, a);
+                        V2 chosen = len(c1 - sample) <= len(c2 - sample) ? c1 : c2;
+                        tt.p[j] = chosen;
+                        tt.q[j] = chosen;
+                        break;
+                    }
+                }
+            }
             // أمان: لو بعدت أي نقطة أكثر من الطول الكامل عن الجذر، اسحبها
             for (int j = 1; j <= Tentacle::N; j++) {
                 V2 d = tt.p[j] - tt.p[0]; float l = len(d), mxl = seg * j * tt.stretchLimit + 2.f;
