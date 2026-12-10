@@ -357,8 +357,8 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     if (flee) { ang[1] = 2.3f + 0.3f * std::sin(t * 22.f); ang[2] = 2.6f - 0.3f * std::sin(t * 22.f); }
     if (KK.melee > 0 && b.st != B_FLEE) {
         float dd = len(W.pos - b.pos);
-        if (b.hitCd > 0.45f) { float k = (b.hitCd - 0.45f) / 0.25f; ang[1] = ang[2] = 2.0f * k + 0.3f; ang[0] = 0.35f; lean = 0.3f * k; }     // ضربة
-        else if (b.hitCd <= 0 && dd < b.r + W.R + 22.f && W.state == 0) { ang[1] = ang[2] = -0.7f + 0.1f * std::sin(t * 25.f); ang[0] = -0.2f; lean = -0.12f; }   // تحضير
+        if (b.hitCd > 0.45f) { float k = (b.hitCd - 0.45f) / 0.25f; ang[1] = profile.hitRecoil * k + 0.3f; ang[2] = profile.hitRecoil * 0.78f * k + 0.3f; ang[0] = 0.35f; lean = 0.3f * k; }     // ضربة
+        else if (b.hitCd <= 0 && dd < b.r + W.R + 22.f && W.state == 0) { ang[1] = ang[2] = -profile.attackWindup + 0.1f * std::sin(t * 25.f); ang[0] = -0.2f; lean = -0.12f; }   // تحضير
     }
     bool gun = b.kind == SOLDIER || b.kind == HEAVY;
     if (gun && (b.shootT < 0.5f || b.shots > 0 || b.kind == SOLDIER)) { ang[2] = 1.45f + 0.1f * std::sin(t * 3.f); ang[1] = 0.8f; }
