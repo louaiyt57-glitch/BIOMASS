@@ -77,6 +77,23 @@ int main() {
               "tentacle tip remains within its stretch envelope");
     }
 
+    // ===== استقلال إيقاع حركة كل مجس =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.pos = V2(160.f, 120.f); w.nT = 4; w.reach = 64.f;
+        for (int i = 0; i < w.nT; ++i) {
+            w.t[i].target = w.pos + V2(55.f, -12.f + i * 8.f);
+            for (int j = 0; j <= Tentacle::N; ++j)
+                w.t[i].p[j] = w.t[i].q[j] = w.pos;
+        }
+        for (int frame = 0; frame < 30; ++frame) w.stepTentacles(1.f / 60.f);
+        CHECK(w.t[0].phase > 0.f && w.t[1].phase > w.t[0].phase,
+              "appendage phases advance independently");
+        CHECK(std::fabs(w.t[0].phase - w.t[3].phase) > 0.05f,
+              "different tentacles do not share a synchronized phase");
+    }
+
     // ===== 1) قائمة الأعداء: 7 أعداء + 3 زعماء + براميل =====
     {
         World w; w.init();
