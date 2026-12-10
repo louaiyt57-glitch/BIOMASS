@@ -515,16 +515,34 @@ static void drawPlayer(float ox, float oy, float t) {
         const V2 authoredBend = rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]);
         rig.solve(tt.p[0], tt.p[Tentacle::N],
                   TentacleMotion::bendDirection(authoredBend, i, motion));
-        for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
-            float f = 1.f - (float)j / Tentacle::N;
-            float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
-            Vector2 a = P(rig.joints[j], ox, oy), b = P(rig.joints[j + 1], ox, oy);
-            if (pass == 0) DrawLineEx(a, b, th + 2.f, line);
-            else if (pass == 1) DrawLineEx(a, b, th, (j % 2) ? shade : fill);
-            else DrawLineEx(Vector2{a.x, a.y - 1}, Vector2{b.x, b.y - 1}, std::max(1.f, th * 0.3f), hi);
+        // A separate traveling sheen gives every appendage its own living rhythm.
+        // The silhouette and authored red/black palette stay unchanged.
+        static constexpr float sheenPhase[6] = {0.0f, 1.05f, 2.18f, 3.26f, 4.39f, 5.47f};
+        static constexpr float sheenRate[6] = {0.72f, 0.83f, 0.67f, 0.91f, 0.76f, 0.88f};
+        const float chainPulse = 0.5f + 0.5f * std::sin(t * sheenRate[i] * 2.0f + sheenPhase[i]);
+        const float sheenPosition = std::fmod(t * (0.38f + sheenRate[i] * 0.16f) +
+                                               sheenPhase[i] / 6.2831853f, 1.f);
+        for (int j = 0; j < Tentacle::N; j++) {
+            const float along = (float)j / (float)Tentacle::N;
+            const float taper = 1.f - along;
+            const float localPulse = 1.f + 0.045f * std::sin(t * (2.1f + sheenRate[i]) +
+                                                              sheenPhase[i] + along * 4.2f);
+            const float th = (2.5f + W.R * 0.34f * taper +
+                              (j > Tentacle::N - 3 ? 1.f : 0.f)) * localPulse;
+            const Vector2 a = P(rig.joints[j], ox, oy), b = P(rig.joints[j + 1], ox, oy);
+            DrawLineEx(a, b, th + 2.f, line);
+            DrawLineEx(a, b, th, (j % 2) ? shade : fill);
+            // A short highlight travels independently along each tentacle.
+            const float distance = std::fabs(along - sheenPosition);
+            if (distance < 0.105f) {
+                const float strength = (1.f - distance / 0.105f) * (0.45f + 0.55f * chainPulse);
+                const Color glint = C(255, 96, 104, (int)(150.f * strength));
+                DrawLineEx(Vector2{a.x, a.y - 1.f}, Vector2{b.x, b.y - 1.f},
+                           std::max(1.f, th * 0.32f), glint);
+            }
         }
         Vector2 tip = P(rig.joints[Tentacle::N], ox, oy);
-        float tr = 2.5f + W.R * 0.07f;
+        float tr = (2.5f + W.R * 0.07f) * (0.96f + chainPulse * 0.08f);
         DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
         DrawCircle((int)tip.x - 1, (int)tip.y - 1, 1.f, hi);
         DrawCircle((int)tip.x, (int)tip.y + 1, std::max(1.f, tr * 0.45f), line);
