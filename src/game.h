@@ -585,21 +585,13 @@ struct World {
                     if (atkT > 0) { float pr = 1.f - atkT / 0.2f; float an = std::atan2(atkDir.y, atkDir.x) + (pr - 0.5f) * 1.7f * ((i & 1) ? 1.f : -1.f); tt.target = root + V2(std::cos(an), std::sin(an)) * (reach * 0.95f); }
                     { V2 dd = tt.target - root; float l2 = len(dd), mx = reach * 0.97f; if (l2 > mx) tt.target = root + dd * (mx / l2); }
                 }
-                if (tt.pinned) { pinsCount++; if (tt.pinNormal.y < -0.5f) below++; }
+                if (tt.pinned) { pinsCount++; if (isFloorAnchor(tt)) below++; }
                 continue;
             }
             // ===== رجل تلقائية =====
-            if (tt.pinned) {
-                V2 d = tt.pin - pos; float L = len(d);
-                // Release a trailing foothold early enough to prevent it
-                // pulling the creature back after it has crossed an edge.
-                bool behind = (std::fabs(ax) > 0.25f) &&
-                    (dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -R * 0.35f);
-                float maxL = std::min(reach * 0.97f, (R + 3.5f) * 2.6f);
-                if (L > maxL || behind || noPin > 0 || !pinStillAttached(tt)) {
-                    tt.pinned = false;
-                    tt.cd = 0.08f + 0.025f * i;
-                }
+            if (tt.pinned && autoLegShouldRelease(tt, pos, ax, R, reach, noPin)) {
+                tt.pinned = false;
+                tt.cd = 0.08f + 0.025f * i;
             }
             if (!tt.pinned && tt.cd <= 0 && noPin <= 0) {
                 // Sweep a stable five-ray fan around the intended movement.
@@ -815,6 +807,15 @@ struct World {
     // Probe slightly inside the supporting tile. Sampling exactly at the hit
     // boundary can floor() into the neighboring air tile (notably on ceilings).
     bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 2.0f); }
+    bool isFloorAnchor(const Tentacle& tt) const { return tt.pinNormal.y < -0.5f; }
+    bool autoLegShouldRelease(const Tentacle& tt, V2 body, float ax, float radius,
+                              float maxReach, float pinLock) const {
+        V2 d = tt.pin - body;
+        bool behind = std::fabs(ax) > 0.25f &&
+            dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -radius * 0.35f;
+        float maxL = std::min(maxReach * 0.97f, (radius + 3.5f) * 2.6f);
+        return len(d) > maxL || behind || pinLock > 0 || !pinStillAttached(tt);
+    }
     // Recover the actual cardinal tile face at a ray hit. A probe ray may
     // approach a wall diagonally; using its direction as the surface normal
     // makes friction and climbing depend on the probe angle rather than the
