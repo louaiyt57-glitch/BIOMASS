@@ -161,6 +161,7 @@ struct Tentacle {
     float seg = 0, age = 0, fade = 1;
     // Tunable articulated-chain parameters; each tentacle keeps its own response.
     float damping = 0.97f, stretchLimit = 1.25f, bendSmoothing = 0.40f;
+    float phase = 0.f; // independent undulation phase for this appendage
 };
 struct Particle { V2 p, v; float life, max; uint8_t kind; };   // kind 0 دم/سائل، 1 شرر، 2 دخان
 struct Bullet { V2 p, v; float life; float dmg = 6; };
@@ -286,7 +287,7 @@ struct World {
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
         for (auto& tt : t) {
-            tt.pinned = false; tt.cd = 0; tt.seg = 0;
+            tt.pinned = false; tt.cd = 0; tt.seg = 0; tt.phase = 0.f;
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
         }
         showMsg("ESCAPE! Fight through the lab - go deeper, find the exit", 4.5f);
@@ -815,11 +816,19 @@ struct World {
             if (tt.seg <= 0) tt.seg = full;
             tt.seg += (want - tt.seg) * clampf(14.f * dt, 0.f, 1.f);
             float seg = tt.seg;
+            // Each appendage has its own phase and subtle lateral impulse.
+            // This avoids six synchronized rods and gives the tips living motion.
+            tt.phase += dt * (1.65f + 0.13f * i);
+            V2 axis = norm((tt.pinned ? tt.pin : tt.target) - rootPos());
+            V2 side(-axis.y, axis.x);
             // فيرليه
             for (int j = 1; j <= Tentacle::N; j++) {
                 V2 cur = tt.p[j], vv = (cur - tt.q[j]) * tt.damping;
                 tt.q[j] = cur;
-                tt.p[j] = cur + vv + V2(0, ((leg || tt.pinned) ? 260.f : -60.f) * dt * dt);
+                float along = (float)j / Tentacle::N;
+                float wave = std::sin(tt.phase - j * 0.52f + i * 0.73f);
+                V2 undulation = side * (wave * 82.f * along * dt * dt);
+                tt.p[j] = cur + vv + V2(0, ((leg || tt.pinned) ? 260.f : -60.f) * dt * dt) + undulation;
                 if (j == Tentacle::N && !tt.pinned && !arm) tt.p[j] += (tt.target - tt.p[j]) * clampf((i == manualIdx ? 16.f : (aimOn && !leg ? 11.f : 7.f)) * dt, 0, 1);
             }
             for (int it = 0; it < 8; it++) {
