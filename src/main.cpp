@@ -885,6 +885,7 @@ int main() {
 #endif
 #ifdef BM_SHOTS
     const char* capturePath = std::getenv("BM_CAPTURE");
+    const bool captureScript = std::getenv("BM_CAPTURE_SCRIPT") != nullptr;
     int captureFrameLimit = capturePath ? 3 : 0;
     int captureEvery = 0;
     int captureElapsed = 0;
@@ -955,6 +956,20 @@ int main() {
         if (kx != 0 || ky != 0) { in.ax = kx; in.ay = ky; }
         now.morph |= IsKeyDown(KEY_T); now.atk |= kAtk; now.jump |= kJump; now.grab |= kGrab; now.eat |= kEat;
         now.ab[0] |= k1; now.ab[1] |= k2; now.ab[2] |= k3;
+#ifdef BM_SHOTS
+        // Deterministic gameplay input for visual QA; never active in normal builds.
+        if (captureScript) {
+            const int frame = captureElapsed;
+            const int phase = (frame / 45) % 8;
+            in.ax = (phase == 1 || phase == 2 || phase == 3 || phase == 5) ? 1.f :
+                    (phase == 6 ? -1.f : 0.f);
+            now.jump = (frame % 90) == 2;
+            now.atk = phase == 3 && (frame % 18) < 8;
+            now.grab = phase == 4 && (frame % 45) == 3;
+            now.eat = phase == 7 && (frame % 45) == 4;
+            now.ab[0] = phase == 5 && (frame % 45) == 5;
+        }
+#endif
         bm::applyButtons(in, now, prevBtn);
         bool down[8] = {now.jump, now.grab, now.eat, now.ab[0], now.ab[1], now.ab[2], now.atk, now.morph};
         bool anyPress = in.atk || in.jump || in.grab || in.eat || in.ab1 || in.ab2 || in.ab3;
