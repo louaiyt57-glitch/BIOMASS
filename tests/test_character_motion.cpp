@@ -3,9 +3,9 @@
 #include <cmath>
 
 int main() {
-    float phases[KIND_COUNT] = {};
+    float phases[bm::KIND_COUNT] = {};
     for (int k = 0; k < KIND_COUNT; ++k) {
-        const auto kind = static_cast<Kind>(k);
+        const auto kind = static_cast<bm::Kind>(k);
         const auto p = bm::characterMotionProfile(kind);
         const float values[] = {p.gaitFrequency,p.legSwing,p.armSwing,p.idleFrequency,
             p.idleSway,p.hoverFrequency,p.hoverAmplitude,p.bodyBob,p.hitRecoil,p.attackWindup};
@@ -15,15 +15,15 @@ int main() {
         assert(std::isfinite(bm::characterMotionPhase(kind, NAN, INFINITY)));
     }
     // Walking species must not all share the same cadence.
-    assert(phases[HUMAN] != phases[SOLDIER]);
-    assert(phases[SOLDIER] != phases[HEAVY]);
-    assert(phases[SPIDER] != phases[EXPERIMENT]);
+    assert(phases[bm::HUMAN] != phases[bm::SOLDIER]);
+    assert(phases[bm::SOLDIER] != phases[bm::HEAVY]);
+    assert(phases[bm::SPIDER] != phases[bm::EXPERIMENT]);
     // Flying characters have hover/flap profiles; grounded humanoids do not.
-    assert(bm::characterMotionProfile(DRONE).hoverFrequency > 0.f);
-    assert(bm::characterMotionProfile(EYE).hoverAmplitude >
-           bm::characterMotionProfile(DRONE).hoverAmplitude);
-    assert(bm::characterMotionProfile(CONTAIN).hoverFrequency <
-           bm::characterMotionProfile(EYE).hoverFrequency);
-    assert(bm::characterMotionProfile(BARREL).gaitFrequency == 0.f);
+    assert(bm::characterMotionProfile(bm::DRONE).hoverFrequency > 0.f);
+    assert(bm::characterMotionProfile(bm::EYE).hoverAmplitude >
+           bm::characterMotionProfile(bm::DRONE).hoverAmplitude);
+    assert(bm::characterMotionProfile(bm::CONTAIN).hoverFrequency <
+           bm::characterMotionProfile(bm::EYE).hoverFrequency);
+    assert(bm::characterMotionProfile(bm::BARREL).gaitFrequency == 0.f);
     return 0;
 }
