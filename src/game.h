@@ -557,7 +557,7 @@ struct World {
                         V2 hit;
                         // تثبيت بالسطح: إن لامس الطرف الصلب أو دخل فيه
                         if (solidPx(tg) && raycast(root, d, l + 4.f, hit)) { setPin(tt, hit, root); }
-                        else if (raycast(root, d, l + 2.f, hit) && len(hit - tg) < 7.f) { tt.pinned = true; tt.pin = hit; tt.age = 0; }
+                        else if (raycast(root, d, l + 2.f, hit) && len(hit - tg) < 7.f) setPin(tt, hit, root);
                     }
                     // مسك الأهداف بطرف المجس
                     if (!tt.pinned && held < 0 && throwLock <= 0) {
@@ -583,7 +583,7 @@ struct World {
                 V2 d = tt.pin - pos; float L = len(d);
                 bool behind = (std::fabs(ax) > 0.25f) && (dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -R * 0.9f);
                 float maxL = std::min(reach * 0.97f, (R + 3.5f) * 2.6f);
-                if (L > maxL || behind || noPin > 0 || !stillSolid(tt.pin)) { tt.pinned = false; tt.cd = 0.16f + 0.05f * i; }
+                if (L > maxL || behind || noPin > 0 || !pinStillAttached(tt)) { tt.pinned = false; tt.cd = 0.16f + 0.05f * i; }
             }
             if (!tt.pinned && tt.cd <= 0 && noPin <= 0) {
                 float base = std::atan2(mv.y, mv.x);
