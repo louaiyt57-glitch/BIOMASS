@@ -282,6 +282,13 @@ int main() {
             m->t2 = 0;
             for (int i = 0; i < 5; i++) w.update(1 / 60.f, Input());
             CHECK(m->phase == 2, "charge phase=%d", m->phase);
+            // الاندفاع يتحرك باتجاه اللاعب بسرعة فعلية ثم يتوقف مع انتهاء المؤقت
+            m->grounded = 1; m->dirx = -1.f; m->t2 = 0.8f; m->vel.x = 0;
+            w.aiBody(*m, 0.1f);
+            CHECK(m->vel.x < -100.f, "mutant dash accelerates toward target (vx=%.1f)", m->vel.x);
+            m->t2 = 0.001f; m->stun = 0;
+            w.aiBody(*m, 0.01f);
+            CHECK(m->phase == 0 && m->stun > 0, "mutant dash ends in recovery stun");
             // المرحلة 2 تضرب 1.5×
             World a; a.init(); a.bodies.clear();
             a.spawn(MUTANT, a.pos.x + 20, FR[3] * 16.f);
