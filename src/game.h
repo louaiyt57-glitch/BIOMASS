@@ -860,24 +860,27 @@ struct World {
                 tt.p[j] = clearTentacleJoint(tt.p[j], tt.p[j - 1]);
                 if (tt.p[j].x != before.x || tt.p[j].y != before.y) tt.q[j] = tt.p[j];
             }
-            // Guard long links too: sample between adjacent joints so a fast
-            // moving chain cannot skip through a thin wall between frames.
-            for (int j = 1; j < Tentacle::N; j++) {
-                V2 a = tt.p[j - 1], b = tt.p[j], d = b - a;
+            // Check every link, including root-to-first-joint and the anchored tip.
+            // The old range skipped the final link, allowing a pinned tip to pull
+            // the last section through a thin wall.
+            for (int j = 0; j < Tentacle::N; j++) {
+                V2 a = tt.p[j], b = tt.p[j + 1], d = b - a;
                 float distance = len(d);
-                int samples = std::max(1, (int)std::ceil(distance / 4.f));
-                for (int s = 1; s < samples; ++s) {
-                    V2 sample = a + d * ((float)s / samples);
-                    if (solidPx(sample)) {
-                        V2 tangent = V2(-d.y, d.x);
-                        V2 side = norm(tangent);
-                        V2 c1 = clearTentacleJoint(sample + side * 3.f, a);
-                        V2 c2 = clearTentacleJoint(sample - side * 3.f, a);
-                        V2 chosen = len(c1 - sample) <= len(c2 - sample) ? c1 : c2;
-                        tt.p[j] = chosen;
-                        tt.q[j] = chosen;
-                        break;
+                int samples = std::max(1, (int)std::ceil(distance / 3.f));
+                for (int sampleIndex = 1; sampleIndex < samples; ++sampleIndex) {
+                    V2 sample = a + d * ((float)sampleIndex / samples);
+                    if (!solidPx(sample)) continue;
+                    V2 side = norm(V2(-d.y, d.x));
+                    V2 c1 = clearTentacleJoint(sample + side * 4.f, a);
+                    V2 c2 = clearTentacleJoint(sample - side * 4.f, a);
+                    V2 chosen = len(c1 - sample) <= len(c2 - sample) ? c1 : c2;
+                    // Keep the root and a pinned/held endpoint fixed.
+                    int movable = (j + 1 == Tentacle::N && (tt.pinned || arm)) ? j : j + 1;
+                    if (movable > 0) {
+                        tt.p[movable] = chosen;
+                        tt.q[movable] = chosen;
                     }
+                    break;
                 }
             }
             // أمان: لو بعدت أي نقطة أكثر من الطول الكامل عن الجذر، اسحبها
