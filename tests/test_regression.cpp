@@ -136,6 +136,16 @@ int main() {
               "appendage phases advance independently");
         CHECK(std::fabs(w.t[0].phase - w.t[3].phase) > 0.05f,
               "different tentacles do not share a synchronized phase");
+        CHECK(w.t[0].damping < w.t[1].damping &&
+              w.t[1].damping < w.t[2].damping &&
+              w.t[2].damping < w.t[3].damping,
+              "each appendage has a distinct damping response");
+        CHECK(w.t[0].bendSmoothing < w.t[1].bendSmoothing &&
+              w.t[1].bendSmoothing < w.t[2].bendSmoothing &&
+              w.t[2].bendSmoothing < w.t[3].bendSmoothing,
+              "each appendage has a distinct bend response");
+        CHECK(w.t[0].stretchLimit != w.t[1].stretchLimit,
+              "appendages use subtly different reach envelopes");
     }
 
     // ===== كتلة الشخصية تتبع مخزون الكتلة الحيوية =====
