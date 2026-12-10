@@ -66,6 +66,13 @@ int main() {
         CHECK(w.pinStillAttached(anchor), "surface anchor recognizes the wall behind it");
         anchor.pin -= V2(5.f, 0.f);
         CHECK(!w.pinStillAttached(anchor), "anchor releases after losing wall contact");
+        V2 normal(1.f, 0.f);
+        V2 damped = w.anchorSlideDamping(V2(0.f, 10.f), normal, 2.4f);
+        CHECK(std::fabs(damped.x) < 0.001f && damped.y < 0.f,
+              "surface friction damps sliding tangent to the wall");
+        V2 normalMotion = w.anchorSlideDamping(V2(10.f, 0.f), normal, 2.4f);
+        CHECK(len(normalMotion) < 0.001f,
+              "surface friction preserves motion normal to the wall");
     }
 
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
