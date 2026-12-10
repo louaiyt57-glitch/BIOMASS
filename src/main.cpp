@@ -373,7 +373,7 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     }
     if (b.kind == SPIDER && b.grounded <= 0) { ang[3] = 0.8f; ang[4] = -0.8f; }
     if (b.kind == EXPERIMENT && !moving) { ang[1] = 0.3f * std::sin(t * 5.f + b.pos.x); ang[2] = -ang[1]; }
-    if (b.flash > 0.f) { float k = clampf(b.flash / 0.15f, 0.f, 1.f); ang[0] = -0.45f * k; ang[1] += 0.9f * k; ang[2] += 0.7f * k; lean = -0.22f * k; }   // ارتداد الضربة
+    if (b.flash > 0.f) { float k = clampf(b.flash / 0.15f, 0.f, 1.f); ang[0] = -0.45f * k; ang[1] += profile.hitRecoil * k; ang[2] += profile.hitRecoil * 0.78f * k; lean = -0.22f * k; }   // ارتداد الضربة
     if (b.stun > 0.f && b.kind != MUTANT) { ang[0] = 0.4f; ang[1] = ang[2] = 0.3f * std::sin(t * 14.f); lean = 0.08f * std::sin(t * 9.f); }               // دوار
     if (fly) lean = clampf(b.vel.x * 0.004f, -0.3f, 0.3f);
 }
