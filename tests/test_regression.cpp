@@ -91,11 +91,33 @@ int main() {
               "surface friction preserves motion normal to the wall");
     }
 
+    // ===== انتقال جذر المجس مع حركة الجسم دون فقدان تاريخ Verlet =====
+    {
+        World w; w.init();
+        Tentacle chain;
+        chain.rootPrev = V2(10.f, 20.f);
+        for (int j = 0; j <= Tentacle::N; ++j) {
+            chain.p[j] = V2(10.f + j * 2.f, 20.f + j);
+            chain.q[j] = V2(9.f + j * 2.f, 19.f + j);
+        }
+        V2 delta(5.f, -3.f);
+        w.carryTentacleRoot(chain, chain.rootPrev + delta);
+        CHECK(len(chain.p[1] - V2(17.f, 18.f)) < 0.001f,
+              "root movement carries articulated joints with the body");
+        CHECK(len(chain.q[1] - V2(16.f, 17.f)) < 0.001f,
+              "root movement carries Verlet history to avoid artificial velocity");
+        CHECK(len(chain.p[Tentacle::N] - V2(35.f, 27.f)) < 0.001f,
+              "root movement carries the free tip consistently");
+        CHECK(len(chain.rootPrev - V2(15.f, 17.f)) < 0.001f,
+              "tentacle stores the latest body root position");
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
         std::memset(w.tiles, 0, sizeof(w.tiles));
         w.pos = V2(100.f, 104.f); w.vel = V2(); w.reach = 72.f; w.nT = 1;
+        for (int i = 0; i < w.nT; ++i) w.t[i].rootPrev = w.rootPos();
         w.tiles[6][8] = SOLID; // عائق صغير في مسار المجس
         Tentacle& arm = w.t[0];
         arm.pinned = false; arm.seg = 0; arm.target = V2(168.f, 104.f);
@@ -126,6 +148,7 @@ int main() {
         World w; w.init();
         std::memset(w.tiles, 0, sizeof(w.tiles));
         w.pos = V2(160.f, 120.f); w.nT = 4; w.reach = 64.f;
+        for (int i = 0; i < w.nT; ++i) w.t[i].rootPrev = w.rootPos();
         for (int i = 0; i < w.nT; ++i) {
             w.t[i].target = w.pos + V2(55.f, -12.f + i * 8.f);
             for (int j = 0; j <= Tentacle::N; ++j)
