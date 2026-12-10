@@ -459,14 +459,6 @@ static void drawPlayer(float ox, float oy, float t) {
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
     for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
-        // Organic socket at the body: a dark rim and raised red collar hide
-        // the hard line-cap where the articulated appendage joins the mass.
-        Vector2 socket = P(tt.p[0], ox, oy);
-        float socketR = 2.8f + W.R * 0.23f;
-        DrawCircle((int)socket.x, (int)socket.y, socketR + 1.5f, line);
-        DrawCircle((int)socket.x, (int)socket.y, socketR, shade);
-        DrawCircle((int)socket.x - 1, (int)socket.y - 1, socketR * 0.55f, fill);
-        DrawCircle((int)socket.x - 1, (int)socket.y - 2, std::max(1.f, socketR * 0.2f), hi);
         for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
             float f = 1.f - (float)j / Tentacle::N;
             float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
@@ -546,6 +538,16 @@ static void drawPlayer(float ox, float oy, float t) {
         return;
     }
     DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh}, tilt * 57.2958f, tint);
+    // Draw the sockets after the body sprite so each appendage visibly grows
+    // out of the biomass instead of disappearing beneath the sprite edge.
+    if (W.morph == 0) for (int i = 0; i < W.nT; i++) {
+        Vector2 socket = P(W.t[i].p[0], ox, oy);
+        float socketR = 2.8f + W.R * 0.23f;
+        DrawCircle((int)socket.x, (int)socket.y, socketR + 1.5f, line);
+        DrawCircle((int)socket.x, (int)socket.y, socketR, shade);
+        DrawCircle((int)socket.x - 1, (int)socket.y - 1, socketR * 0.55f, fill);
+        DrawCircle((int)socket.x - 1, (int)socket.y - 2, std::max(1.f, socketR * 0.2f), hi);
+    }
 }
 
 // ------------------------------------------------------------ إضاءة وتأثيرات
