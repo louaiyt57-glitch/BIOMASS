@@ -94,6 +94,20 @@ int main() {
               "different tentacles do not share a synchronized phase");
     }
 
+    // ===== كتلة الشخصية تتبع مخزون الكتلة الحيوية =====
+    {
+        World w; w.init();
+        const float full = w.R;
+        w.hp = w.maxHp * 0.25f;
+        w.update(1.f / 30.f, Input());
+        CHECK(w.vitalityScale() < 0.9f, "low health contracts biomass mass");
+        CHECK(w.R < full, "body radius begins shrinking as health falls");
+        const float small = w.R;
+        w.hp = w.maxHp;
+        for (int i = 0; i < 45; ++i) w.update(1.f / 60.f, Input());
+        CHECK(w.R > small, "restored health regrows body radius smoothly");
+    }
+
     // ===== 1) قائمة الأعداء: 7 أعداء + 3 زعماء + براميل =====
     {
         World w; w.init();
