@@ -777,6 +777,27 @@ int main() {
             if (!b.alive) continue;
             if (b.kind == BARREL) drawBarrel(b, ox, oy);
             else drawEnemy(b, ox, oy, (float)W.time);
+            // تحذير مرئي لموجة ELITE الأرضية؛ نطاق الرسم يطابق نطاق الضرر في AI.
+            if (b.kind == ELITE && b.st != B_DEAD && b.phase == 1) {
+                Vector2 left = P(V2(b.pos.x - 126.f, b.pos.y + b.r + 3.f), ox, oy);
+                Vector2 right = P(V2(b.pos.x + 126.f, b.pos.y + b.r + 3.f), ox, oy);
+                float pulse = 0.5f + 0.5f * std::sin((float)W.time * 28.f);
+                unsigned char alpha = (unsigned char)(105.f + pulse * 120.f);
+                Color warn = C(255, 38, 62, alpha);
+                Color glow = C(255, 24, 48, (unsigned char)(35.f + pulse * 45.f));
+                DrawLineEx(Vector2{left.x, left.y + 3.f}, Vector2{right.x, right.y + 3.f}, 8.f, glow);
+                for (int seg = 0; seg < 12; ++seg) {
+                    float x0 = left.x + (right.x - left.x) * (seg / 12.f);
+                    float x1 = left.x + (right.x - left.x) * ((seg + 0.72f) / 12.f);
+                    DrawLineEx(Vector2{x0, left.y}, Vector2{x1, right.y}, 2.5f, warn);
+                }
+                DrawCircleV(left, 4.f + pulse * 2.f, warn);
+                DrawCircleV(right, 4.f + pulse * 2.f, warn);
+                const char* warning = "JUMP!";
+                int tw = MeasureText(warning, 12);
+                DrawText(warning, (int)((left.x + right.x) * 0.5f) - tw / 2,
+                         (int)left.y - 23, 12, C(255, 150, 165, alpha));
+            }
             // بقايا الزعيم تبقى واضحة وقابلة للتمييز حتى يمتصها اللاعب.
             if (b.st == B_DEAD && info(b.kind).boss) {
                 Vector2 c = P(b.pos, ox, oy);
