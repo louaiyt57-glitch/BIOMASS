@@ -325,7 +325,10 @@ int main() {
         d.bestLevel = 7; d.bestEaten = 33; d.bestBosses = 2; d.bestFloor = 3; d.runs = 4; d.wins = 1; d.deaths = 3; d.unlockedForms = 5; d.bestTime = 214.5;
         SaveData e; CHECK(e.parse(d.toString()), "parse ok");
         CHECK(e.bestLevel == 7 && e.bestEaten == 33 && e.bestBosses == 2 && e.bestFloor == 3, "roundtrip values");
-        CHECK(e.runs == 4 && e.wins == 1 && e.deaths == 3, "roundtrip counters");\n        CHECK(e.version == 2 && e.unlockedForms == 5, "roundtrip assimilated forms");\n        SaveData legacy; legacy.parse("version=1\\nbestLevel=4\\nbestBosses=1\\nruns=2\\n");\n        CHECK(legacy.version == 2 && legacy.unlockedForms == 0 && legacy.bestLevel == 4, "legacy v1 save migrates safely");
+        CHECK(e.runs == 4 && e.wins == 1 && e.deaths == 3, "roundtrip counters");
+        CHECK(e.version == 2 && e.unlockedForms == 5, "roundtrip assimilated forms");
+        SaveData legacy; legacy.parse("version=1\\nbestLevel=4\\nbestBosses=1\\nruns=2\n");
+        CHECK(legacy.version == 2 && legacy.unlockedForms == 0 && legacy.bestLevel == 4, "legacy v1 save migrates safely");
         CHECK(std::fabs(e.bestTime - 214.5) < 0.01, "bestTime=%.2f", e.bestTime);
         SaveData c; c.parse("garbage\nbestLevel=99\nbestFloor=-4\nbestBosses=9\nbestTime=-3\n");
         CHECK(c.bestLevel == 10 && c.bestFloor == 0 && c.bestBosses == 3 && c.bestTime == 0, "clamped %d %d %d %.1f", c.bestLevel, c.bestFloor, c.bestBosses, c.bestTime);
