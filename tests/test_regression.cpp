@@ -112,6 +112,45 @@ int main() {
               "tentacle stores the latest body root position");
     }
 
+    // ===== تثبيت طرف المجس أثناء انتقال الجسم ثم تحريره بأمان =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.nT = 1; w.pos = V2(100.f, 100.f);
+        Tentacle& chain = w.t[0];
+        V2 oldRoot = w.rootPos();
+        chain.rootPrev = oldRoot;
+        chain.pinned = true;
+        chain.pin = oldRoot + V2(34.f, 0.f);
+        chain.pinNormal = V2(-1.f, 0.f);
+        chain.target = chain.pin;
+        for (int j = 0; j <= Tentacle::N; ++j) {
+            float u = (float)j / Tentacle::N;
+            chain.p[j] = chain.q[j] = oldRoot + V2(34.f * u, 0.f);
+        }
+        w.pos += V2(7.f, 5.f);
+        V2 movedRoot = w.rootPos();
+        w.stepTentacles(1.f / 60.f);
+        CHECK(len(chain.p[0] - movedRoot) < 0.001f,
+              "tentacle root follows body after translation");
+        CHECK(len(chain.p[Tentacle::N] - chain.pin) < 0.001f &&
+              len(chain.q[Tentacle::N] - chain.pin) < 0.001f,
+              "pinned surface endpoint stays fixed while body moves");
+        CHECK(len(chain.rootPrev - movedRoot) < 0.001f,
+              "pinned chain records moved root without shifting its anchor");
+
+        chain.pinned = false;
+        chain.target = movedRoot + V2(48.f, -12.f);
+        w.pos += V2(3.f, 2.f);
+        V2 releasedRoot = w.rootPos();
+        w.stepTentacles(1.f / 60.f);
+        CHECK(len(chain.rootPrev - releasedRoot) < 0.001f &&
+              len(chain.p[0] - releasedRoot) < 0.001f,
+              "released chain resumes from the latest body root");
+        CHECK(len(chain.p[Tentacle::N] - chain.pin) > 0.01f,
+              "released endpoint is no longer locked to the old surface pin");
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
