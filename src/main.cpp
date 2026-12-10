@@ -777,6 +777,23 @@ int main() {
             if (!b.alive) continue;
             if (b.kind == BARREL) drawBarrel(b, ox, oy);
             else drawEnemy(b, ox, oy, (float)W.time);
+            // بقايا الزعيم تبقى واضحة وقابلة للتمييز حتى يمتصها اللاعب.
+            if (b.st == B_DEAD && info(b.kind).boss) {
+                Vector2 c = P(b.pos, ox, oy);
+                float pulse = 0.5f + 0.5f * std::sin((float)W.time * 4.2f + b.pos.x * 0.01f);
+                float aura = 13.f + pulse * 4.f;
+                DrawCircleV(c, aura, C(170, 12, 48, 38));
+                DrawCircleLines((int)c.x, (int)c.y, aura, C(245, 48, 88, 150));
+                for (int k = 0; k < 6; ++k) {
+                    float a = (float)k * 1.04719755f + (float)W.time * (0.35f + 0.08f * k);
+                    Vector2 tip{c.x + std::cos(a) * (aura + 5.f + pulse * 3.f),
+                                c.y + std::sin(a) * (aura + 5.f + pulse * 3.f)};
+                    DrawLineEx(c, tip, 1.4f, C(220, 28, 72, 145));
+                }
+                if (len(b.pos - W.pos) <= W.reach + 24.f) {
+                    DrawText("EAT", (int)c.x - 10, (int)c.y - 30, 10, C(255, 115, 145, 235));
+                }
+            }
         }
         drawLimbs(ox, oy);
         drawPlayer(ox, oy, (float)W.time);
