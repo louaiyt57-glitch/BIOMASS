@@ -544,7 +544,13 @@ static void drawPlayer(float ox, float oy, float t) {
     if (W.atkT > 0) { float k = W.atkT / 0.2f; float ex = (k > 0.7f) ? -0.12f : 0.14f; sx *= 1.f + ex * std::fabs(W.atkDir.x); sy *= 1.f - ex * 0.6f * std::fabs(W.atkDir.x) + 0.1f * std::fabs(W.atkDir.y) * (k < 0.7f); }
     float tilt = clampf(W.vel.x * 0.0016f, -0.22f, 0.22f) + clampf(W.vel.y * 0.0004f, -0.1f, 0.1f) * W.facing;
     float dw = std::floor(sw * sx + 0.5f), dh = std::floor(sh * sy + 0.5f);
-    Rectangle dst = {std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + 0.5f), dw, dh};
+    // Anchor the sprite by its feet: the body's bottom edge sits just above
+    // the physics radius. The old top-left placement put the sprite off-center.
+    Rectangle dst = {
+        std::floor(c.x - dw * 0.5f + 0.5f),
+        std::floor(c.y + W.R + 1.f - dh + 0.5f),
+        dw, dh
+    };
     Color tint = WHITE;
     if (rage) tint = C(255, 120, 190);
     if (W.hurt > 0) tint = C(255, 150, 150);
@@ -730,6 +736,11 @@ static void drawPlayer(float ox, float oy, float t) {
         return;
     }
 
+    // The base-form body sprite was prepared above but never submitted to
+    // raylib, leaving only the procedural tentacle strokes visible. Draw the
+    // original authored sprite as the central body, preserving its pixel art.
+    DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh * 0.5f},
+                   tilt * 57.2957795f, tint);
 }
 
 // ------------------------------------------------------------ إضاءة وتأثيرات
