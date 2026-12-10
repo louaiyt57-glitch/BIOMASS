@@ -488,7 +488,7 @@ static void loadSprites() {
 static TentacleRig gPlayerRigs[6];
 static void drawPlayer(float ox, float oy, float t) {
     bool rage = W.rageT > 0;
-    Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), hi = C(255, 96, 104), line = C(22, 0, 6);
+    Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), line = C(22, 0, 6);
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
     for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
@@ -514,11 +514,10 @@ static void drawPlayer(float ox, float oy, float t) {
             DrawLineEx(a, b, th, (j % 2) ? shade : fill);
         }
         Vector2 tip = P(rig.joints[Tentacle::N], ox, oy);
-        float tr = 2.5f + W.R * 0.07f;
-        DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
-        DrawCircle((int)tip.x - 1, (int)tip.y - 1, 1.f, hi);
-        DrawCircle((int)tip.x, (int)tip.y + 1, std::max(1.f, tr * 0.45f), line);
-        if (tt.pinned) DrawCircle((int)tip.x, (int)tip.y + 1, 1.f, C(255, 255, 255));
+        // Rounded dark organic tip: no glint, white pin flash, or pulsing highlight.
+        const float tr = 2.5f + W.R * 0.07f;
+        DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line);
+        DrawCircle((int)tip.x, (int)tip.y, tr, C(34, 5, 12));
     }
     // الجسم: الشكل حسب التطور
     int f = W.form();
