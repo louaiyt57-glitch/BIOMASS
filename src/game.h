@@ -806,7 +806,9 @@ struct World {
     bool isHeldArm(int i) const { return held >= 0 && i == heldArm; }
     bool isAutoLeg(int i) const { return i >= 1 && i <= 3 && i != manualIdx; }
     bool stillSolid(V2 p) const { return solidPx(p + V2(0, 0.5f)) || solidPx(p + V2(0.5f, 0)) || solidPx(p - V2(0, 0.5f)) || solidPx(p - V2(0.5f, 0)) || solidPx(p); }
-    bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 1.5f); }
+    // Probe slightly inside the supporting tile. Sampling exactly at the hit
+    // boundary can floor() into the neighboring air tile (notably on ceilings).
+    bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 2.0f); }
     void setPin(Tentacle& tt, V2 hit, V2 from) { tt.pinNormal = norm(from - hit); tt.pin = hit + tt.pinNormal * 1.5f; tt.pinned = true; tt.age = 0; }
     // Deterministic fan of surface probes: overlapping legs can search slightly
     // different directions without frame-to-frame random jitter at corners.
