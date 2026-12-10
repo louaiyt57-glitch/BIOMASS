@@ -23,6 +23,19 @@ int main() {
         assert(contain[i] >= cl.min[i] - 1e-6f);
         assert(contain[i] <= cl.max[i] + 1e-6f);
     }
+    // Every character kind receives a safe, species-appropriate pose envelope.
+    for (int k = 0; k < bm::KIND_COUNT; ++k) {
+        const auto kind = static_cast<bm::Kind>(k);
+        float extreme[5] = {9.f, -9.f, 9.f, -9.f, 9.f};
+        bm::constrainSpritePose(kind, extreme);
+        const auto limits = bm::spritePoseLimits(kind);
+        for (int i = 0; i < 5; ++i) {
+            assert(std::isfinite(extreme[i]));
+            assert(extreme[i] >= limits.min[i] - 1e-6f);
+            assert(extreme[i] <= limits.max[i] + 1e-6f);
+        }
+    }
+
     float pose[5] = {0, 0, 0, 0, 0};
     const float target[5] = {1, -1, 0.5f, 2, -2};
     bm::blendSpritePose(pose, target, 0.25f);
