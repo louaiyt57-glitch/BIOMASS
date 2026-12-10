@@ -263,6 +263,32 @@ int main() {
         }
     }
 
+    // ===== اتجاه دعم التسلق وتحرير القدم المتأخرة عند تجاوز الحافة =====
+    {
+        World w; w.init();
+        Tentacle floor, wall, ceiling;
+        floor.pinNormal = V2(0.f, -1.f);
+        wall.pinNormal = V2(1.f, 0.f);
+        ceiling.pinNormal = V2(0.f, 1.f);
+        CHECK(w.isFloorAnchor(floor), "only upward-facing floor anchors count as floor support");
+        CHECK(!w.isFloorAnchor(wall) && !w.isFloorAnchor(ceiling),
+              "wall and ceiling anchors remain climb supports");
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.tiles[10][10] = SOLID;
+        Tentacle trailing;
+        V2 hit(10 * TILE, 10 * TILE + 8.f);
+        w.setPin(trailing, hit, hit + V2(-20.f, 0.f));
+        CHECK(!w.autoLegShouldRelease(trailing, hit + V2(-2.f, 0.f), 1.f, 11.f, 64.f, 0.f),
+              "a nearby forward foothold remains attached");
+        CHECK(w.autoLegShouldRelease(trailing, hit + V2(5.f, 0.f), 1.f, 11.f, 64.f, 0.f),
+              "a trailing foothold releases promptly after crossing the edge");
+        CHECK(w.autoLegShouldRelease(trailing, hit, 0.f, 11.f, 64.f, 0.01f),
+              "jump/no-pin lock releases the auto leg immediately");
+        w.fill(10, 10, 10, 10, AIR);
+        CHECK(w.autoLegShouldRelease(trailing, hit, 0.f, 11.f, 64.f, 0.f),
+              "support removal releases the auto leg without waiting");
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
