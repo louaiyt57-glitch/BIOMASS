@@ -155,7 +155,7 @@ struct Tentacle {
     static constexpr int N = 10;
     V2 p[N + 1], q[N + 1];
     bool pinned = false;
-    V2 pin;
+    V2 pin, pinNormal;
     float cd = 0;
     V2 target;
     float seg = 0, age = 0, fade = 1;
@@ -546,7 +546,7 @@ struct World {
                 float armMax = reach * 0.97f;
                 if (tt.pinned) {
                     float L = len(tt.pin - root);
-                    if (!mine || L > armMax || noPin > 0 || !stillSolid(tt.pin)) { tt.pinned = false; tt.cd = 0.2f; }
+                    if (!mine || L > armMax || noPin > 0 || !pinStillAttached(tt)) { tt.pinned = false; tt.cd = 0.2f; }
                 }
                 if (mine) {
                     V2 tg = aim + (in.aimIdx == -2 ? V2(std::cos(i * 2.1f), std::sin(i * 2.1f)) * 9.f : V2());
@@ -556,7 +556,7 @@ struct World {
                     if (!tt.pinned && tt.cd <= 0 && noPin <= 0) {
                         V2 hit;
                         // تثبيت بالسطح: إن لامس الطرف الصلب أو دخل فيه
-                        if (solidPx(tg) && raycast(root, d, l + 4.f, hit)) { tt.pinned = true; tt.pin = hit; tt.age = 0; }
+                        if (solidPx(tg) && raycast(root, d, l + 4.f, hit)) { setPin(tt, hit, root); }
                         else if (raycast(root, d, l + 2.f, hit) && len(hit - tg) < 7.f) { tt.pinned = true; tt.pin = hit; tt.age = 0; }
                     }
                     // مسك الأهداف بطرف المجس
@@ -594,7 +594,7 @@ struct World {
                     if (raycast(pos, dir, std::min(reach * 0.95f, (R + 3.5f) * 2.4f), hit) && len(hit - pos) > R + 3) {
                         bool crowd = false;
                         for (int k = 0; k < nT; k++) if (k != i && t[k].pinned && len(t[k].pin - hit) < 7) crowd = true;
-                        if (!crowd) { tt.pinned = true; tt.pin = hit; tt.age = 0; break; }
+                        if (!crowd) { setPin(tt, hit, pos); break; }
                     }
                 }
             }
@@ -792,6 +792,8 @@ struct World {
     bool isHeldArm(int i) const { return held >= 0 && i == heldArm; }
     bool isAutoLeg(int i) const { return i >= 1 && i <= 3 && i != manualIdx; }
     bool stillSolid(V2 p) const { return solidPx(p + V2(0, 0.5f)) || solidPx(p + V2(0.5f, 0)) || solidPx(p - V2(0, 0.5f)) || solidPx(p - V2(0.5f, 0)) || solidPx(p); }
+    bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 1.5f); }
+    void setPin(Tentacle& tt, V2 hit, V2 from) { tt.pinNormal = norm(from - hit); tt.pin = hit + tt.pinNormal * 1.5f; tt.pinned = true; tt.age = 0; }
 
     // Keep articulated joints outside solid tiles. Search outward from the
     // previous joint first, so a joint slides along a wall instead of snapping
