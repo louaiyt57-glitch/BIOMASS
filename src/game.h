@@ -93,9 +93,11 @@ struct SaveData {
             else if (k == "runs") d.runs = n;
             else if (k == "wins") d.wins = n;
             else if (k == "deaths") d.deaths = n;
+            else if (k == "unlockedForms") d.unlockedForms = n;
             else if (k == "bestTime") d.bestTime = std::atof(v.c_str());
         }
-        d.version = 1;
+        d.version = 2;
+        d.unlockedForms = d.unlockedForms < 0 ? 0 : (d.unlockedForms > 7 ? 7 : d.unlockedForms);
         d.bestLevel = d.bestLevel < 1 ? 1 : (d.bestLevel > 10 ? 10 : d.bestLevel);
         d.bestBosses = d.bestBosses < 0 ? 0 : (d.bestBosses > 3 ? 3 : d.bestBosses);
         d.bestFloor = d.bestFloor < 0 ? 0 : (d.bestFloor > 3 ? 3 : d.bestFloor);
@@ -675,6 +677,7 @@ struct World {
                 const int bit = bossFormBit(boss.kind);
                 boss.alive = false;
                 unlocked |= bit;
+                save.unlockedForms = unlocked & 7; save.version = 2; saveDirty = true;
                 burst(boss.pos, 54, 145, 0, 1.1f); emit(SFX_EAT); emit(SFX_LEVELUP);
                 held = -1; heldArm = -1; throwLock = 0.45f;
                 morphFlash = 1.1f; shake = std::max(shake, 8.f);
