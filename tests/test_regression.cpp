@@ -75,12 +75,25 @@ int main() {
         CHECK(countOnFloor(w, CONTAIN, 3) == 1 && countOnFloor(w, ELITE, 1) == 1, "contain zone4, elite zone2");
     }
 
-    // ===== التحوّل إلى الزعماء =====
+    // ===== امتصاص الزعماء ثم التحوّل =====
     {
-        World w; w.init();
+        World w; w.init(); w.bodies.clear(); w.pos = V2(100, 400);
         w.setMorph(1); CHECK(w.morph == 0, "locked form refused");
-        for (auto& b : w.bodies) if (info(b.kind).boss) w.killBody(b);
-        CHECK(w.unlocked == 7, "3 boss kills unlock 3 forms (%d)", w.unlocked);
+        Body elite; elite.kind = ELITE; elite.pos = V2(1000, 400); elite.alive = true; elite.st = B_IDLE; w.bodies.push_back(elite);
+        w.killBody(w.bodies.back());
+        CHECK(w.unlocked == 0, "boss kill alone does not unlock (%d)", w.unlocked);
+        Input eat; eat.eat = true; w.update(1 / 60.f, eat);
+        CHECK(w.unlocked == 0, "remnant cannot be assimilated from far away");
+        w.bodies.back().pos = w.pos + V2(12, 0);
+        w.update(1 / 60.f, eat);
+        CHECK(w.unlocked == 1, "eating nearby elite remnant unlocks form (%d)", w.unlocked);
+        CHECK(!w.bodies.back().alive, "assimilated remnant is consumed");
+        Body mutant; mutant.kind = MUTANT; mutant.pos = w.pos + V2(16, 0); mutant.alive = true; mutant.st = B_IDLE; w.bodies.push_back(mutant);
+        w.killBody(w.bodies.back()); CHECK(w.unlocked == 1, "second boss waits for consumption");
+        w.update(1 / 60.f, eat); CHECK(w.unlocked == 3, "mutant form unlocked after eating (%d)", w.unlocked);
+        Body contain; contain.kind = CONTAIN; contain.pos = w.pos + V2(18, 0); contain.alive = true; contain.st = B_IDLE; w.bodies.push_back(contain);
+        w.killBody(w.bodies.back()); CHECK(w.unlocked == 3, "third boss waits for consumption");
+        w.update(1 / 60.f, eat); CHECK(w.unlocked == 7, "containment form unlocked after eating (%d)", w.unlocked);
         float r0 = w.R; w.cycleMorph(); CHECK(w.morph == 1 && w.R != r0, "morph to elite, R %.1f->%.1f", r0, w.R);
         w.cycleMorph(); w.cycleMorph(); CHECK(w.morph == 3, "cycle to containment");
         w.cycleMorph(); CHECK(w.morph == 0 && std::fabs(w.R - r0) < 0.01f, "cycle back to base");
