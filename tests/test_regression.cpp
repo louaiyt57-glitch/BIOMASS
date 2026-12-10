@@ -308,6 +308,31 @@ int main() {
             for (int i = 0; i < 24; i++) w.update(1 / 60.f, Input());
             CHECK(w.shotsFired - before == 3, "contain fired=%d", w.shotsFired - before);
         }
+        // انقضاض CONTAIN: تحضير بلا ضرر، إصابة عند التلامس، ثم انتهاء المرحلة
+        {
+            World dive; dive.init(); dive.bodies.clear();
+            dive.pos = V2(240, 466); dive.onGround = true; dive.hp = 100;
+            Body eye; eye.kind = CONTAIN; eye.pos = V2(240, 386);
+            eye.r = info(CONTAIN).r; eye.hp = eye.maxHp = info(CONTAIN).hp;
+            eye.alive = true; eye.st = B_IDLE; eye.t1 = 0.01f;
+            dive.bodies.push_back(eye);
+            dive.aiBody(dive.bodies.back(), 0.01f);
+            CHECK(dive.bodies.back().phase == 1, "contain enters dive telegraph");
+            CHECK(std::fabs(dive.hp - 100.f) < 0.01f, "contain windup does not damage");
+            dive.bodies.back().pos = dive.pos + V2(0, -8);
+            dive.bodies.back().t2 = 0.5f;
+            dive.bodies.back().hitCd = 0;
+            dive.aiBody(dive.bodies.back(), 0.01f);
+            CHECK(dive.hp < 100.f, "contain dive damages on contact");
+            float hitHp = dive.hp;
+            dive.bodies.back().hitCd = 0.5f;
+            dive.aiBody(dive.bodies.back(), 0.01f);
+            CHECK(std::fabs(dive.hp - hitHp) < 0.01f, "contain contact damage respects cooldown");
+            dive.bodies.back().pos = dive.pos + V2(220, -80);
+            dive.bodies.back().t2 = 0.001f;
+            dive.aiBody(dive.bodies.back(), 0.01f);
+            CHECK(dive.bodies.back().phase == 0, "contain dive exits after duration");
+        }
         // النخبة تطلق رشقة
         Body* e = findKind(w, ELITE);
         CHECK(e != nullptr, "elite spawned");
