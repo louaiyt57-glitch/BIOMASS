@@ -586,10 +586,11 @@ struct World {
                 if (L > maxL || behind || noPin > 0 || !pinStillAttached(tt)) { tt.pinned = false; tt.cd = 0.16f + 0.05f * i; }
             }
             if (!tt.pinned && tt.cd <= 0 && noPin <= 0) {
-                float base = std::atan2(mv.y, mv.x);
-                for (int tr = 0; tr < 4; tr++) {
-                    float off = ((i - (nT - 1) * 0.5f) * 0.32f) + ((tr & 1) ? 1 : -1) * 0.25f * (tr / 2) + rng.r(-0.1f, 0.1f);
-                    V2 dir(std::cos(base + off), std::sin(base + off));
+                // Sweep a stable five-ray fan around the intended movement.
+                // The deterministic spread prevents legs from flickering between
+                // different wall/ceiling tiles as random offsets change per frame.
+                for (int tr = 0; tr < 5; tr++) {
+                    V2 dir = surfaceProbeDirection(mv, i, nT, tr);
                     V2 hit;
                     if (raycast(pos, dir, std::min(reach * 0.95f, (R + 3.5f) * 2.4f), hit) && len(hit - pos) > R + 3) {
                         bool crowd = false;
@@ -797,6 +798,16 @@ struct World {
     bool stillSolid(V2 p) const { return solidPx(p + V2(0, 0.5f)) || solidPx(p + V2(0.5f, 0)) || solidPx(p - V2(0, 0.5f)) || solidPx(p - V2(0.5f, 0)) || solidPx(p); }
     bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 1.5f); }
     void setPin(Tentacle& tt, V2 hit, V2 from) { tt.pinNormal = norm(from - hit); tt.pin = hit + tt.pinNormal * 1.5f; tt.pinned = true; tt.age = 0; }
+    // Deterministic fan of surface probes: overlapping legs can search slightly
+    // different directions without frame-to-frame random jitter at corners.
+    V2 surfaceProbeDirection(V2 movement, int appendage, int count, int attempt) const {
+        static const float offsets[5] = {-0.72f, -0.36f, 0.f, 0.36f, 0.72f};
+        if (attempt < 0 || attempt >= 5) return norm(movement);
+        const float base = std::atan2(movement.y, movement.x);
+        const float spread = (appendage - (count - 1) * 0.5f) * 0.10f;
+        const float angle = base + offsets[attempt] + spread;
+        return V2(std::cos(angle), std::sin(angle));
+    }
     V2 anchorSlideDamping(V2 velocity, V2 normal, float strength) const { V2 tangent(-normal.y, normal.x); return tangent * (-dot(velocity, tangent) * strength); }
 
     // Keep articulated joints outside solid tiles. Search outward from the
