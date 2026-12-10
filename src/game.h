@@ -617,6 +617,9 @@ struct World {
             float f = (st > 0 ? k * st : 0.6f * k * st) - c * dot(vel, n);
             f = clampf(f, -650.f, 650.f) * clampf(tt.age / 0.10f, 0.f, 1.f);   // دخول ناعم
             acc += n * f;
+            // Surface friction damps sideways slipping without cancelling motion
+            // toward or away from the anchor; this stabilizes wall/ceiling climbing.
+            acc += anchorSlideDamping(vel, tt.pinNormal, 2.4f);
         }
         bool supported = pinsCount > 0 || onGround;
         float spd = 95.f * speedMul();
@@ -794,6 +797,7 @@ struct World {
     bool stillSolid(V2 p) const { return solidPx(p + V2(0, 0.5f)) || solidPx(p + V2(0.5f, 0)) || solidPx(p - V2(0, 0.5f)) || solidPx(p - V2(0.5f, 0)) || solidPx(p); }
     bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 1.5f); }
     void setPin(Tentacle& tt, V2 hit, V2 from) { tt.pinNormal = norm(from - hit); tt.pin = hit + tt.pinNormal * 1.5f; tt.pinned = true; tt.age = 0; }
+    V2 anchorSlideDamping(V2 velocity, V2 normal, float strength) const { V2 tangent(-normal.y, normal.x); return tangent * (-dot(velocity, tangent) * strength); }
 
     // Keep articulated joints outside solid tiles. Search outward from the
     // previous joint first, so a joint slides along a wall instead of snapping
