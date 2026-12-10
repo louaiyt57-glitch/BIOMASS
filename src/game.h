@@ -585,15 +585,21 @@ struct World {
                     if (atkT > 0) { float pr = 1.f - atkT / 0.2f; float an = std::atan2(atkDir.y, atkDir.x) + (pr - 0.5f) * 1.7f * ((i & 1) ? 1.f : -1.f); tt.target = root + V2(std::cos(an), std::sin(an)) * (reach * 0.95f); }
                     { V2 dd = tt.target - root; float l2 = len(dd), mx = reach * 0.97f; if (l2 > mx) tt.target = root + dd * (mx / l2); }
                 }
-                if (tt.pinned) { pinsCount++; if (tt.pin.y > pos.y + 6) below++; }
+                if (tt.pinned) { pinsCount++; if (tt.pinNormal.y < -0.5f) below++; }
                 continue;
             }
             // ===== رجل تلقائية =====
             if (tt.pinned) {
                 V2 d = tt.pin - pos; float L = len(d);
-                bool behind = (std::fabs(ax) > 0.25f) && (dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -R * 0.9f);
+                // Release a trailing foothold early enough to prevent it
+                // pulling the creature back after it has crossed an edge.
+                bool behind = (std::fabs(ax) > 0.25f) &&
+                    (dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -R * 0.35f);
                 float maxL = std::min(reach * 0.97f, (R + 3.5f) * 2.6f);
-                if (L > maxL || behind || noPin > 0 || !pinStillAttached(tt)) { tt.pinned = false; tt.cd = 0.16f + 0.05f * i; }
+                if (L > maxL || behind || noPin > 0 || !pinStillAttached(tt)) {
+                    tt.pinned = false;
+                    tt.cd = 0.08f + 0.025f * i;
+                }
             }
             if (!tt.pinned && tt.cd <= 0 && noPin <= 0) {
                 // Sweep a stable five-ray fan around the intended movement.
