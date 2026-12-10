@@ -188,6 +188,49 @@ int main() {
         }
     }
 
+    // ===== فك الارتكاز فعليًا عند فقدان الأرض أو الجدار أو السقف =====
+    {
+        const V2 root(160.f, 160.f);
+        for (int surface = 0; surface < 3; ++surface) {
+            World w; w.init();
+            std::memset(w.tiles, 0, sizeof(w.tiles));
+            w.bodies.clear(); w.nT = 4; w.pos = root; w.facing = 1.f;
+            Tentacle& leg = w.t[1]; // مجس تلقائي يمر عبر مسار التحقق الحقيقي في stepPlayer
+            int tx = 10, ty = 10;
+            V2 hit, from;
+            if (surface == 0) { // الجدار: الوجه الأيسر
+                tx = 12; ty = 10;
+                hit = V2(tx * (float)TILE, root.y);
+                from = root;
+            } else if (surface == 1) { // السقف: الوجه السفلي للبلاطة
+                tx = 10; ty = 7;
+                hit = V2(root.x, (ty + 1) * (float)TILE);
+                from = root;
+            } else { // الأرض: الوجه العلوي للبلاطة
+                tx = 10; ty = 12;
+                hit = V2(root.x, ty * (float)TILE);
+                from = root;
+            }
+            w.fill(tx, ty, tx, ty, SOLID);
+            w.setPin(leg, hit, from);
+            CHECK(leg.pinned && w.pinStillAttached(leg),
+                  surface == 0 ? "wall pin established before player update" :
+                  surface == 1 ? "ceiling pin established before player update" :
+                                 "floor pin established before player update");
+            w.stepPlayer(1.f / 60.f, Input());
+            CHECK(leg.pinned,
+                  surface == 0 ? "stepPlayer retains a valid wall anchor" :
+                  surface == 1 ? "stepPlayer retains a valid ceiling anchor" :
+                                 "stepPlayer retains a valid floor anchor");
+            w.fill(tx, ty, tx, ty, AIR);
+            w.stepPlayer(1.f / 60.f, Input());
+            CHECK(!leg.pinned,
+                  surface == 0 ? "stepPlayer releases wall anchor after tile removal" :
+                  surface == 1 ? "stepPlayer releases ceiling anchor after tile removal" :
+                                 "stepPlayer releases floor anchor after tile removal");
+        }
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
