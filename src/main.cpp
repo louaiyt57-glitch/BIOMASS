@@ -496,25 +496,15 @@ static void drawPlayer(float ox, float oy, float t) {
         // authoritative for pinning/collisions; FABRIK supplies the bone chain
         // that drives the existing tapered pixel-art stroke renderer.
         TentacleRig& rig = gPlayerRigs[i];
-        rig.seedPose(tt);
-        // Independent bend strength per appendage; preferred side is captured once
-        // from this chain's own rest pose and remains stable as the target moves.
-        TentacleMotionInput motion;
-        motion.time = t;
-        motion.moveSpeed = std::fabs(W.vel.x) + std::fabs(W.vel.y) * 0.25f;
-        motion.grounded = W.onGround;
-        motion.airborne = !W.onGround;
-        motion.attacking = W.atkT > 0.f;
-        motion.dashing = W.dashT > 0.f;
-        motion.enraged = W.rageT > 0.f;
-        motion.impact = W.hurt > 0.01f;
-        motion.landing = W.landSquash > 0.03f;
-        motion.pinned = tt.pinned;
-        motion.held = W.held >= 0 && W.heldArm == i;
-        rig.bend = TentacleMotion::bendAmount(i, motion);
-        const V2 authoredBend = rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]);
-        rig.solve(tt.p[0], tt.p[Tentacle::N],
-                  TentacleMotion::bendDirection(authoredBend, i, motion));
+        rig.seedPose(tt, i);
+        const float movement = clampf((std::fabs(W.vel.x) +
+                                       std::fabs(W.vel.y) * 0.25f) / 240.f, 0.f, 1.f);
+        const float action = (W.atkT > 0.f || W.dashT > 0.f || W.hurt > 0.01f ||
+                              W.rageT > 0.f) ? 1.f : movement;
+        const float waveScale = tt.pinned ? 0.25f :
+                                ((W.held >= 0 && W.heldArm == i) ? 0.12f : 1.f);
+        rig.solve(tt.p[0], tt.p[Tentacle::N], t + float(i) * 0.31f,
+                  action, 1.8f * waveScale);
         // A separate traveling sheen gives every appendage its own living rhythm.
         // The silhouette and authored red/black palette stay unchanged.
         static constexpr float sheenPhase[6] = {0.0f, 1.05f, 2.18f, 3.26f, 4.39f, 5.47f};
