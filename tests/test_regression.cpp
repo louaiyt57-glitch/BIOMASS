@@ -62,6 +62,31 @@ int main() {
               "mutant=%d contain=%d elite=%d", countKind(w, MUTANT), countKind(w, CONTAIN), countKind(w, ELITE));
     }
 
+    // ===== ضربة الزعيم ELITE: تحذير ثم موجة صدمة قابلة للتفادي =====
+    {
+        World w; w.init(); w.bodies.clear();
+        w.pos = V2(240, 480); w.onGround = true; w.hp = 100;
+        Body boss; boss.kind = ELITE; boss.pos = V2(300, 480); boss.r = info(ELITE).r;
+        boss.hp = boss.maxHp = info(ELITE).hp; boss.alive = true; boss.st = B_IDLE;
+        boss.t1 = 0.01f; w.bodies.push_back(boss);
+        w.aiBody(w.bodies.back(), 0.02f);
+        CHECK(w.bodies.back().phase == 1, "elite enters telegraph phase");
+        CHECK(std::fabs(w.hp - 100.f) < 0.01f, "elite windup does not damage player");
+        w.bodies.back().t2 = 0.01f;
+        w.aiBody(w.bodies.back(), 0.02f);
+        CHECK(w.bodies.back().phase == 2, "elite releases shockwave after windup");
+        CHECK(w.hp < 100.f, "grounded nearby player is hit by shockwave");
+        w.bodies.back().t2 = 0.01f;
+        w.aiBody(w.bodies.back(), 0.02f);
+        CHECK(w.bodies.back().phase == 0, "elite recovers after shockwave");
+        World evade; evade.init(); evade.bodies.clear();
+        evade.pos = V2(240, 480); evade.onGround = false; evade.hp = 100;
+        Body aerial = boss; aerial.phase = 1; aerial.t2 = 0.01f;
+        evade.bodies.push_back(aerial);
+        evade.aiBody(evade.bodies.back(), 0.02f);
+        CHECK(std::fabs(evade.hp - 100.f) < 0.01f, "airborne player avoids ground shockwave");
+    }
+
     // ===== 2) جداول التوطين حسب الطوابق (بعد إصلاح التبديل) =====
     {
         World w; w.init();
