@@ -332,8 +332,8 @@ int main() {
         SaveData legacy; legacy.parse("version=1\nbestLevel=4\nbestBosses=1\nruns=2\n");
         CHECK(legacy.version == 2 && legacy.unlockedForms == 0 && legacy.bestLevel == 4, "legacy v1 save migrates safely");
         CHECK(std::fabs(e.bestTime - 214.5) < 0.01, "bestTime=%.2f", e.bestTime);
-        SaveData c; c.parse("garbage\nbestLevel=99\nbestFloor=-4\nbestBosses=9\nbestTime=-3\n");
-        CHECK(c.bestLevel == 10 && c.bestFloor == 0 && c.bestBosses == 3 && c.bestTime == 0, "clamped %d %d %d %.1f", c.bestLevel, c.bestFloor, c.bestBosses, c.bestTime);
+        SaveData c; c.parse("garbage\nbestLevel=99\nbestFloor=-4\nbestBosses=9\nunlockedForms=99\nbestTime=-3\n");
+        CHECK(c.bestLevel == 10 && c.bestFloor == 0 && c.bestBosses == 3 && c.unlockedForms == 7 && c.bestTime == 0, "clamped %d %d %d %d %.1f", c.bestLevel, c.bestFloor, c.bestBosses, c.unlockedForms, c.bestTime);
         SaveData empty; CHECK(empty.parse(""), "empty parse");
         CHECK(empty.bestLevel == 1 && empty.runs == 0, "empty defaults");
         // الدمج يحفظ الأفضل فقط
