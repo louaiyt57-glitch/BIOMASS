@@ -54,6 +54,29 @@ int main() {
         CHECK(len(unchanged - freePoint) < 0.01f, "free tentacle joint remains unchanged");
     }
 
+    // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.pos = V2(100.f, 104.f); w.vel = V2(); w.reach = 72.f; w.nT = 1;
+        w.tiles[6][8] = SOLID; // عائق صغير في مسار المجس
+        Tentacle& arm = w.t[0];
+        arm.pinned = false; arm.seg = 0; arm.target = V2(168.f, 104.f);
+        for (int j = 0; j <= Tentacle::N; ++j) {
+            arm.p[j] = arm.q[j] = V2(100.f + j * 6.8f, 104.f);
+        }
+        for (int frame = 0; frame < 45; ++frame) w.stepTentacles(1.f / 60.f);
+        bool finite = true, clear = true;
+        for (int j = 0; j <= Tentacle::N; ++j) {
+            finite = finite && std::isfinite(arm.p[j].x) && std::isfinite(arm.p[j].y);
+            if (j > 0 && j < Tentacle::N) clear = clear && !w.solidPx(arm.p[j]);
+        }
+        CHECK(finite, "all articulated tentacle joints remain finite after simulation");
+        CHECK(clear, "interior tentacle joints remain outside solid tiles after simulation");
+        CHECK(len(arm.p[Tentacle::N] - arm.p[0]) <= arm.seg * Tentacle::N * arm.stretchLimit + 3.f,
+              "tentacle tip remains within its stretch envelope");
+    }
+
     // ===== 1) قائمة الأعداء: 7 أعداء + 3 زعماء + براميل =====
     {
         World w; w.init();
