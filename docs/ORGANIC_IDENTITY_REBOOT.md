@@ -66,7 +66,7 @@ Each production asset must have a clear filename, dimensions, transparency rules
 
 Defeating a boss must NOT immediately unlock its form. The boss leaves a consumable biomass remnant. The player must approach it and perform the consume action; only after the consume completes is that boss form unlocked. The player can then switch between the base biomass form and every assimilated boss form.
 
-Each assimilated form needs its own authored identity and gameplay profile: movement, traversal, attacks, cooldowns, strengths, weaknesses, collision dimensions, animation state, and transition. Initial planned archetypes are tentacle/grappler, armored/tank, speed/dash, burrower, and wide-spread biomass. Map existing bosses to these archetypes only where their actual behavior supports the match; do not claim an archetype exists until implemented and tested. Persist unlocked forms safely in the save data, with backward-compatible loading.
+Each assimilated form needs its own authored identity and gameplay profile: movement, traversal, attacks, cooldowns, strengths, weaknesses, collision dimensions, animation state, and transition. Initial planned archetypes are tentacle/grappler, armored/tank, speed/dash, burrower, and wide-spread biomass. Map existing bosses to these archetypes only where their actual behavior supports the match; do not claim an archetype exists until implemented and tested. Persist unlocked forms safely in save-data version 2; version 1 saves migrate without losing existing statistics.
 
 ## Repository safety
 
