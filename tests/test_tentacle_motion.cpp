@@ -51,6 +51,13 @@ int main() {
         assert(std::fabs(bm::len(safe) - 1.f) < 0.001f);
     }
 
+    // Invalid authored bend vectors fall back to a safe unit direction.
+    const bm::V2 badAuthored(std::numeric_limits<float>::quiet_NaN(),
+                             std::numeric_limits<float>::infinity());
+    const bm::V2 fallback = bm::TentacleMotion::bendDirection(badAuthored, 3, idle);
+    assert(std::isfinite(fallback.x) && std::isfinite(fallback.y));
+    assert(std::fabs(bm::len(fallback) - 1.f) < 0.001f);
+
     // Negative and oversized indices clamp to the nearest authored profile.
     assert(std::fabs(bm::TentacleMotion::bendAmount(-20, idle) -
                      bm::TentacleMotion::bendAmount(0, idle)) < 0.0001f);
