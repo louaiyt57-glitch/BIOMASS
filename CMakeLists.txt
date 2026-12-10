@@ -43,7 +43,7 @@ endif()
 # ------------------------------------------------------------------ tests
 # Headless: game.h / ui.h have no raylib dependency, so tests build anywhere.
 enable_testing()
-foreach(t physics fuzz regression rig sprite_pose_rig player_layer_rig tentacle_motion)
+foreach(t physics fuzz regression rig sprite_pose_rig player_layer_rig tentacle_motion character_motion)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_include_directories(test_${t} PRIVATE src)
     add_test(NAME ${t} COMMAND test_${t})
