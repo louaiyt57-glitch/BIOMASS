@@ -942,14 +942,36 @@ struct World {
         } break;
         case ELITE:
             if (aware) {
-                want = (dist > 40 ? b.face : 0.f) * 78.f;
-                if (b.shootT <= 0 && canShoot(b)) { b.shootT = 2.4f; b.shots = 4; b.t2 = 0.f; }
-                if (b.shots > 0 && b.t2 <= 0) { shoot(b, norm(d), 230.f, 7.f, rng.r(-.07f, .07f)); b.shots--; b.t2 = 0.14f; }
-                if (b.t1 <= 0 && dist < 72) {                      // ضربة أرضية
-                    b.t1 = 2.8f; shake = std::max(shake, 9.f); burst(b.pos + V2(0, b.r), 24, 140, 1, 0.5f);
-                    if (onGround && dist < 90) { vel.y = -230.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 160.f; hp -= 12.f * takeMul(); hurt = 0.3f; emit(SFX_HURT); }
+                if (b.phase == 0) {
+                    want = (dist > 40 ? b.face : 0.f) * 78.f;
+                    if (b.shootT <= 0 && canShoot(b)) { b.shootT = 2.4f; b.shots = 4; b.t2 = 0.f; }
+                    if (b.shots > 0 && b.t2 <= 0) { shoot(b, norm(d), 230.f, 7.f, rng.r(-.07f, .07f)); b.shots--; b.t2 = 0.14f; }
+                    // Telegraph gives the player time to jump before the ground shockwave.
+                    if (b.t1 <= 0 && dist < 112.f) {
+                        b.phase = 1; b.t1 = 3.6f; b.t2 = 0.72f;
+                        b.vel.x *= 0.35f; b.shots = 0; b.flash = 0.72f;
+                    }
+                } else if (b.phase == 1) {
+                    want = 0.f; b.vel.x *= std::exp(-9.f * dt);
+                    b.flash = std::max(b.flash, 0.035f + 0.035f * std::sin(time * 34.f));
+                    if (b.t2 <= 0) {
+                        b.phase = 2; b.t2 = 0.28f;
+                        shake = std::max(shake, 9.f);
+                        burst(b.pos + V2(0, b.r), 24, 140, 1, 0.5f);
+                        if (onGround && std::fabs(d.y) < 76.f && std::fabs(d.x) < 126.f && state == 0) {
+                            hp -= 12.f * takeMul(); hurt = 0.3f;
+                            vel.y = -250.f; vel.x += (d.x > 0 ? 1.f : -1.f) * 185.f;
+                            emit(SFX_HURT);
+                        }
+                    }
+                } else {
+                    want = 0.f;
+                    if (b.t2 <= 0) b.phase = 0;
                 }
-            } else wanderWant(b, dt, 12.f, want);
+            } else {
+                b.phase = 0; b.shots = 0;
+                wanderWant(b, dt, 12.f, want);
+            }
             walkStep(b, want, dt);
             break;
         default: break;
