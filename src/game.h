@@ -288,8 +288,16 @@ struct World {
         unlocked = save.unlockedForms & 7; morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
-        for (auto& tt : t) {
+        for (int i = 0; i < 6; i++) {
+            Tentacle& tt = t[i];
             tt.pinned = false; tt.cd = 0; tt.seg = 0; tt.phase = 0.f;
+            // Slightly different physical response per appendage keeps the
+            // creature from moving like six copies of the same spring.
+            tt.damping = 0.955f + 0.006f * i;
+            tt.stretchLimit = 1.22f + 0.015f * (i % 3);
+            tt.bendSmoothing = 0.32f + 0.025f * (i % 4);
+            tt.age = 0.f; tt.fade = 1.f;
+            tt.pin = pos; tt.pinNormal = V2(0, -1); tt.target = pos;
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
         }
         showMsg("ESCAPE! Fight through the lab - go deeper, find the exit", 4.5f);
