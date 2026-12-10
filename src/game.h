@@ -809,7 +809,35 @@ struct World {
     // Probe slightly inside the supporting tile. Sampling exactly at the hit
     // boundary can floor() into the neighboring air tile (notably on ceilings).
     bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 2.0f); }
-    void setPin(Tentacle& tt, V2 hit, V2 from) { tt.pinNormal = norm(from - hit); tt.pin = hit + tt.pinNormal * 1.5f; tt.pinned = true; tt.age = 0; }
+    // Recover the actual cardinal tile face at a ray hit. A probe ray may
+    // approach a wall diagonally; using its direction as the surface normal
+    // makes friction and climbing depend on the probe angle rather than the
+    // supporting face.
+    V2 surfaceNormalAt(V2 hit, V2 from) const {
+        const V2 faces[4] = {V2(-1, 0), V2(1, 0), V2(0, -1), V2(0, 1)};
+        V2 toward = norm(from - hit), best(0, 0);
+        float bestScore = -2.f;
+        for (V2 face : faces) {
+            bool airSide = !solidPx(hit + face * 2.5f);
+            bool solidSide = solidPx(hit - face * 2.5f);
+            float score = dot(toward, face);
+            if (airSide && solidSide && score > bestScore) {
+                best = face;
+                bestScore = score;
+            }
+        }
+        if (bestScore > -2.f) return best;
+        // Fallback for ambiguous tile corners: choose the dominant probe axis.
+        return std::fabs(toward.x) >= std::fabs(toward.y)
+            ? V2(toward.x >= 0 ? 1.f : -1.f, 0)
+            : V2(0, toward.y >= 0 ? 1.f : -1.f);
+    }
+    void setPin(Tentacle& tt, V2 hit, V2 from) {
+        tt.pinNormal = surfaceNormalAt(hit, from);
+        tt.pin = hit + tt.pinNormal * 1.5f;
+        tt.pinned = true;
+        tt.age = 0;
+    }
     // Deterministic fan of surface probes: overlapping legs can search slightly
     // different directions without frame-to-frame random jitter at corners.
     V2 surfaceProbeDirection(V2 movement, int appendage, int count, int attempt) const {
