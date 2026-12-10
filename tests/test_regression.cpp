@@ -39,6 +39,21 @@ static Body* findKind(World& w, Kind k) {
 }
 
 int main() {
+    // ===== سلامة مفاصل المجسات قرب الجدران =====
+    {
+        World w; w.init();
+        const int tx = 20, ty = 20;
+        w.tiles[ty][tx] = SOLID;
+        V2 inside(tx * TILE + 8.f, ty * TILE + 8.f);
+        V2 fallback((tx + 1) * TILE + 8.f, ty * TILE + 8.f);
+        V2 resolved = w.clearTentacleJoint(inside, fallback);
+        CHECK(!w.solidPx(resolved), "tentacle joint is resolved outside solid tile");
+        CHECK(len(resolved - inside) <= 18.1f, "joint collision correction stays local (%.1f)", len(resolved - inside));
+        V2 freePoint(inside.x + 24.f, inside.y);
+        V2 unchanged = w.clearTentacleJoint(freePoint, fallback);
+        CHECK(len(unchanged - freePoint) < 0.01f, "free tentacle joint remains unchanged");
+    }
+
     // ===== 1) قائمة الأعداء: 7 أعداء + 3 زعماء + براميل =====
     {
         World w; w.init();
