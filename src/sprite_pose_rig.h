@@ -15,6 +15,20 @@ inline SpritePoseLimits spritePoseLimits(Kind kind) {
     // Limits are deliberately generous: they prevent broken flips while retaining
     // the authored silhouette and the existing attack/locomotion poses.
     switch (kind) {
+    case HUMAN:      return {{-0.45f, -1.35f, -1.35f, -1.05f, -1.05f},
+                             { 0.45f,  1.85f,  1.85f,  1.05f,  1.05f}};
+    case SOLDIER:    return {{-0.40f, -1.20f, -1.20f, -0.95f, -0.95f},
+                             { 0.40f,  1.65f,  1.65f,  0.95f,  0.95f}};
+    case HEAVY:      return {{-0.35f, -1.10f, -1.10f, -0.85f, -0.85f},
+                             { 0.35f,  1.55f,  1.55f,  0.85f,  0.85f}};
+    case DRONE:      return {{-0.65f, -1.65f, -1.65f, -0.45f, -0.45f},
+                             { 0.65f,  1.65f,  1.65f,  0.45f,  0.45f}};
+    case SPIDER:     return {{-0.55f, -1.80f, -1.80f, -1.55f, -1.55f},
+                             { 0.55f,  1.80f,  1.80f,  1.55f,  1.55f}};
+    case EXPERIMENT: return {{-0.75f, -1.75f, -1.75f, -1.35f, -1.35f},
+                             { 0.75f,  2.10f,  2.10f,  1.35f,  1.35f}};
+    case EYE:        return {{-0.45f, -1.60f, -1.60f, -0.60f, -0.60f},
+                             { 0.45f,  1.60f,  1.60f,  0.60f,  0.60f}};
     case MUTANT:  return {{-0.65f, -1.35f, -1.35f, -1.20f, -1.20f},
                          { 0.65f,  2.75f,  2.75f,  1.35f,  1.35f}};
     case CONTAIN: return {{-0.45f, -1.70f, -1.70f, -1.25f, -1.25f},
