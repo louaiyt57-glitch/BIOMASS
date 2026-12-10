@@ -151,6 +151,43 @@ int main() {
               "released endpoint is no longer locked to the old surface pin");
     }
 
+    // ===== تثبيت المجس على الجدار والسقف والتحقق من فقدان السطح =====
+    {
+        for (int surface = 0; surface < 2; ++surface) {
+            World w; w.init();
+            std::memset(w.tiles, 0, sizeof(w.tiles));
+            w.bodies.clear(); w.nT = 1;
+            Tentacle& chain = w.t[0];
+            V2 root = w.rootPos();
+            int tx = (int)std::floor(root.x / TILE) + (surface == 0 ? 2 : 0);
+            int ty = (int)std::floor(root.y / TILE) - (surface == 0 ? 0 : 2);
+            w.fill(tx, ty, tx, ty, SOLID);
+            V2 hit = surface == 0
+                ? V2(tx * (float)TILE, root.y)
+                : V2(root.x, (ty + 1) * (float)TILE);
+            w.setPin(chain, hit, root);
+            CHECK(chain.pinned && w.pinStillAttached(chain),
+                  surface == 0 ? "wall anchor detects its supporting tile"
+                               : "ceiling anchor detects its supporting tile");
+            for (int j = 0; j <= Tentacle::N; ++j) {
+                float u = (float)j / Tentacle::N;
+                chain.p[j] = chain.q[j] = root + (chain.pin - root) * u;
+            }
+            chain.rootPrev = root;
+            w.pos += V2(2.f, 1.f);
+            V2 movedRoot = w.rootPos();
+            w.stepTentacles(1.f / 60.f);
+            CHECK(len(chain.p[0] - movedRoot) < 0.001f &&
+                  len(chain.p[Tentacle::N] - chain.pin) < 0.001f,
+                  surface == 0 ? "wall pin stays fixed while the body moves"
+                               : "ceiling pin stays fixed while the body moves");
+            w.fill(tx, ty, tx, ty, AIR);
+            CHECK(!w.pinStillAttached(chain),
+                  surface == 0 ? "wall anchor releases after its tile disappears"
+                               : "ceiling anchor releases after its tile disappears");
+        }
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
