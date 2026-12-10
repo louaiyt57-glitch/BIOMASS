@@ -31,8 +31,12 @@ struct TentacleMotion {
         const int k = index < 0 ? 0 : (index > 5 ? 5 : index);
         const float time = finiteOrZero(in.time);
         const float speed = std::fabs(finiteOrZero(in.moveSpeed));
-        V2 base = norm(authoredDirection);
-        if (len(base) < 0.001f) base = V2(0.f, 1.f);
+        // A corrupted physics anchor must not inject NaN into the render pose.
+        V2 safeAuthored(finiteOrZero(authoredDirection.x),
+                        finiteOrZero(authoredDirection.y));
+        V2 base = norm(safeAuthored);
+        if (!std::isfinite(base.x) || !std::isfinite(base.y) || len(base) < 0.001f)
+            base = V2(0.f, 1.f);
 
         float activity = clampf(speed / 180.f, 0.f, 1.f);
         float amplitude = 0.075f + activity * (in.grounded ? 0.11f : 0.055f);
