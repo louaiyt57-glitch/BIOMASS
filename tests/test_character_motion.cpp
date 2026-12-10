@@ -4,7 +4,7 @@
 
 int main() {
     float phases[bm::KIND_COUNT] = {};
-    for (int k = 0; k < KIND_COUNT; ++k) {
+    for (int k = 0; k < bm::KIND_COUNT; ++k) {
         const auto kind = static_cast<bm::Kind>(k);
         const auto p = bm::characterMotionProfile(kind);
         const float values[] = {p.gaitFrequency,p.legSwing,p.armSwing,p.idleFrequency,
