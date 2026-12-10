@@ -62,16 +62,17 @@ static const char* const SFX_FILE[SFX_COUNT] = {
 
 // التقدم المحفوظ بين الجولات: أفضل النتائج فقط، لا حالة الجولة
 struct SaveData {
-    int version = 1;
+    int version = 2;
     int bestLevel = 1, bestEaten = 0, bestBosses = 0, bestFloor = 0;
     int runs = 0, wins = 0, deaths = 0;
+    int unlockedForms = 0; // bit 0: EXPERIMENT, bit 1: MUTANT, bit 2: EYE OVERLORD
     double bestTime = 0;   // أسرع هروب من المختبر (ثوان)
 
     std::string toString() const {
-        char b[256];
+        char b[320];
         std::snprintf(b, sizeof b,
-                      "version=%d\nbestLevel=%d\nbestEaten=%d\nbestBosses=%d\nbestFloor=%d\nruns=%d\nwins=%d\ndeaths=%d\nbestTime=%.2f\n",
-                      version, bestLevel, bestEaten, bestBosses, bestFloor, runs, wins, deaths, bestTime);
+                      "version=%d\nbestLevel=%d\nbestEaten=%d\nbestBosses=%d\nbestFloor=%d\nruns=%d\nwins=%d\ndeaths=%d\nunlockedForms=%d\nbestTime=%.2f\n",
+                      version, bestLevel, bestEaten, bestBosses, bestFloor, runs, wins, deaths, unlockedForms, bestTime);
         return std::string(b);
     }
     // تسامح كامل مع ملف تالف: يتجاهل السطور غير المفهومة ويقص القيم
@@ -277,7 +278,7 @@ struct World {
         }
         pos = V2(5 * (float)TILE, 29 * (float)TILE - 20.f); vel = V2();
         R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
-        unlocked = morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
+        unlocked = save.unlockedForms & 7; morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
         for (auto& tt : t) {
