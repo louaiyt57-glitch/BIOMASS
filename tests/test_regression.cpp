@@ -66,6 +66,22 @@ int main() {
         CHECK(w.pinStillAttached(anchor), "surface anchor recognizes the wall behind it");
         anchor.pin -= V2(5.f, 0.f);
         CHECK(!w.pinStillAttached(anchor), "anchor releases after losing wall contact");
+        // Surface-search fan is normalized, ordered, and repeatable.
+        V2 movement(0.f, -1.f);
+        V2 first = w.surfaceProbeDirection(movement, 1, 4, 0);
+        V2 center = w.surfaceProbeDirection(movement, 1, 4, 2);
+        V2 last = w.surfaceProbeDirection(movement, 1, 4, 4);
+        CHECK(std::fabs(len(first) - 1.f) < 0.001f &&
+              std::fabs(len(center) - 1.f) < 0.001f &&
+              std::fabs(len(last) - 1.f) < 0.001f,
+              "surface probe directions stay normalized");
+        CHECK(dot(first, center) < 0.95f && dot(last, center) < 0.95f,
+              "surface probe fan explores both sides of movement");
+        V2 repeat = w.surfaceProbeDirection(movement, 1, 4, 0);
+        CHECK(len(repeat - first) < 0.001f,
+              "surface probes do not jitter between frames");
+        CHECK(len(w.surfaceProbeDirection(movement, 1, 4, 5) - movement) < 0.001f,
+              "invalid probe index safely falls back to movement");
         V2 normal(1.f, 0.f);
         V2 damped = w.anchorSlideDamping(V2(0.f, 10.f), normal, 2.4f);
         CHECK(std::fabs(damped.x) < 0.001f && damped.y < 0.f,
