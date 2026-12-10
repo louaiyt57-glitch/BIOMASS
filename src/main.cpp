@@ -7,6 +7,7 @@
 #include "rig.h"
 #include "tentacle_motion.h"
 #include "sprite_pose_rig.h"
+#include "character_motion.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -310,25 +311,27 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     bool dead = b.st == B_DEAD, air = b.st == B_THROWN || b.st == B_HELD, fly = info(b.kind).flying;
     bool flee = b.st == B_FLEE;
     bool moving = b.grounded > 0 && std::fabs(b.vel.x) > 6.f;
-    float ph = t * (flee ? 18.f : (b.kind == MUTANT && b.phase == 2 ? 16.f : (b.kind == EXPERIMENT ? 13.f : 9.f))) + b.pos.x * 0.3f;
+    const CharacterMotionProfile profile = characterMotionProfile(b.kind);
+    const float baseFrequency = flee ? 18.f : (b.kind == MUTANT && b.phase == 2 ? 16.f : profile.gaitFrequency);
+    float ph = t * baseFrequency + b.pos.x * 0.3f;
     float sw = std::sin(ph), spd = clampf(std::fabs(b.vel.x) / 40.f, 0.35f, 1.f);
-    bob = std::sin(t * 2.f + b.home.x) * 0.4f;
+    bob = std::sin(t * profile.idleFrequency + b.home.x) * profile.bodyBob;
     float mob = 1.f;  // الساق المفقودة لا تتأرجح
     if (dead) { ang[0] = 0.35f; ang[1] = 0.55f; ang[2] = -0.3f; ang[3] = 0.25f; ang[4] = -0.25f; bob = 0; return; }
     if (air) { for (int i = 0; i < 5; i++) ang[i] = 0.9f * std::sin(t * 14.f + i * 1.7f); return; }
     if (fly) {
-        float fl = std::sin(t * 14.f + b.home.x);
+        float fl = std::sin(t * profile.hoverFrequency + b.home.x);
         if (b.kind == CONTAIN) {
             // Containment boss: heavy hovering, guarded idle, then broad two-arm attack.
-            bob = std::sin(t * 3.2f + b.home.x) * 2.0f;
+            bob = std::sin(t * profile.hoverFrequency + b.home.x) * profile.bodyBob;
             ang[0] = 0.04f * std::sin(t * 2.2f);
-            ang[1] = 0.35f + 0.22f * fl;
-            ang[2] = 0.35f - 0.22f * fl;
+            ang[1] = 0.35f + profile.hoverAmplitude * fl;
+            ang[2] = 0.35f - profile.hoverAmplitude * fl;
             if (b.phase == 1) { ang[1] = 1.65f; ang[2] = 1.65f; ang[0] = -0.18f; }
             else if (b.phase == 2) { ang[1] = -0.75f; ang[2] = -0.75f; ang[0] = 0.22f; }
         } else {
-            { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
-            bob = std::sin(t * 4.f + b.home.x) * 1.5f;
+            { ang[1] = 0.55f + profile.hoverAmplitude * fl; ang[2] = 0.55f - profile.hoverAmplitude * fl; }
+            bob = std::sin(t * profile.hoverFrequency * 0.32f + b.home.x) * profile.bodyBob;
         }
         return;
     }
@@ -341,13 +344,15 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
         lean = up ? 0.1f : -0.05f;
     } else if (moving) {
         lean = clampf(std::fabs(b.vel.x) / 120.f, 0.f, 0.14f);
-        ang[3] = sw * 0.75f * spd * mob; ang[4] = -sw * 0.75f * spd * mob;
-        ang[1] = -sw * 0.6f * spd; ang[2] = sw * 0.6f * spd;
+        ang[3] = sw * profile.legSwing * spd * mob; ang[4] = -sw * profile.legSwing * spd * mob;
+        ang[1] = -sw * profile.armSwing * spd; ang[2] = sw * profile.armSwing * spd;
         ang[0] = 0.08f * std::sin(ph * 2.f);
         bob = -std::fabs(sw) * 1.3f * spd;
         if (b.kind == SPIDER) { ang[3] = std::sin(ph * 1.6f) * 0.45f; ang[4] = -std::sin(ph * 1.6f) * 0.45f; }
     } else {
-        ang[1] = 0.1f * std::sin(t * 2.f + b.home.x); ang[2] = -ang[1]; ang[0] = 0.05f * std::sin(t * 1.5f);
+        ang[1] = profile.idleSway * std::sin(t * profile.idleFrequency + b.home.x);
+        ang[2] = -ang[1];
+        ang[0] = profile.idleSway * 0.5f * std::sin(t * profile.idleFrequency * 0.75f);
     }
     if (flee) { ang[1] = 2.3f + 0.3f * std::sin(t * 22.f); ang[2] = 2.6f - 0.3f * std::sin(t * 22.f); }
     if (KK.melee > 0 && b.st != B_FLEE) {
