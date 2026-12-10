@@ -93,7 +93,7 @@ int main() {
         w.update(1 / 60.f, eat); CHECK(w.unlocked == 3, "mutant form unlocked after eating (%d)", w.unlocked);
         Body contain; contain.kind = CONTAIN; contain.pos = w.pos + V2(18, 0); contain.alive = true; contain.st = B_IDLE; w.bodies.push_back(contain);
         w.killBody(w.bodies.back()); CHECK(w.unlocked == 3, "third boss waits for consumption");
-        w.update(1 / 60.f, eat); CHECK(w.unlocked == 7, "containment form unlocked after eating (%d)", w.unlocked);
+        w.update(1 / 60.f, eat); CHECK(w.unlocked == 7, "containment form unlocked after eating (%d)", w.unlocked);\n        CHECK(w.save.unlockedForms == 7 && w.saveDirty, "assimilated forms marked for persistent save");\n        w.init(); CHECK(w.unlocked == 7, "assimilated forms survive a new run (%d)", w.unlocked); w.bodies.clear(); w.pos = V2(100, 400);
         float r0 = w.R; w.cycleMorph(); CHECK(w.morph == 1 && w.R != r0, "morph to elite, R %.1f->%.1f", r0, w.R);
         w.cycleMorph(); w.cycleMorph(); CHECK(w.morph == 3, "cycle to containment");
         w.cycleMorph(); CHECK(w.morph == 0 && std::fabs(w.R - r0) < 0.01f, "cycle back to base");
@@ -322,10 +322,10 @@ int main() {
     // ===== 8) الحفظ والتقدم =====
     {
         SaveData d;
-        d.bestLevel = 7; d.bestEaten = 33; d.bestBosses = 2; d.bestFloor = 3; d.runs = 4; d.wins = 1; d.deaths = 3; d.bestTime = 214.5;
+        d.bestLevel = 7; d.bestEaten = 33; d.bestBosses = 2; d.bestFloor = 3; d.runs = 4; d.wins = 1; d.deaths = 3; d.unlockedForms = 5; d.bestTime = 214.5;
         SaveData e; CHECK(e.parse(d.toString()), "parse ok");
         CHECK(e.bestLevel == 7 && e.bestEaten == 33 && e.bestBosses == 2 && e.bestFloor == 3, "roundtrip values");
-        CHECK(e.runs == 4 && e.wins == 1 && e.deaths == 3, "roundtrip counters");
+        CHECK(e.runs == 4 && e.wins == 1 && e.deaths == 3, "roundtrip counters");\n        CHECK(e.version == 2 && e.unlockedForms == 5, "roundtrip assimilated forms");\n        SaveData legacy; legacy.parse("version=1\\nbestLevel=4\\nbestBosses=1\\nruns=2\\n");\n        CHECK(legacy.version == 2 && legacy.unlockedForms == 0 && legacy.bestLevel == 4, "legacy v1 save migrates safely");
         CHECK(std::fabs(e.bestTime - 214.5) < 0.01, "bestTime=%.2f", e.bestTime);
         SaveData c; c.parse("garbage\nbestLevel=99\nbestFloor=-4\nbestBosses=9\nbestTime=-3\n");
         CHECK(c.bestLevel == 10 && c.bestFloor == 0 && c.bestBosses == 3 && c.bestTime == 0, "clamped %d %d %d %.1f", c.bestLevel, c.bestFloor, c.bestBosses, c.bestTime);
