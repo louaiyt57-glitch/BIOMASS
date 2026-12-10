@@ -69,10 +69,17 @@ int main() {
         bool finite = true, clear = true;
         for (int j = 0; j <= Tentacle::N; ++j) {
             finite = finite && std::isfinite(arm.p[j].x) && std::isfinite(arm.p[j].y);
-            if (j > 0 && j < Tentacle::N) clear = clear && !w.solidPx(arm.p[j]);
+            clear = clear && !w.solidPx(arm.p[j]);
+        }
+        // Sample every rendered bone, including both end links, not only joints.
+        for (int j = 0; j < Tentacle::N; ++j) {
+            V2 a = arm.p[j], d = arm.p[j + 1] - a;
+            int samples = std::max(1, (int)std::ceil(len(d) / 3.f));
+            for (int k = 1; k < samples; ++k)
+                if (w.solidPx(a + d * ((float)k / samples))) clear = false;
         }
         CHECK(finite, "all articulated tentacle joints remain finite after simulation");
-        CHECK(clear, "interior tentacle joints remain outside solid tiles after simulation");
+        CHECK(clear, "all tentacle joints and bone segments stay outside solid tiles");
         CHECK(len(arm.p[Tentacle::N] - arm.p[0]) <= arm.seg * Tentacle::N * arm.stretchLimit + 3.f,
               "tentacle tip remains within its stretch envelope");
     }
