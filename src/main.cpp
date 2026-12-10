@@ -467,6 +467,16 @@ static void drawPlayer(float ox, float oy, float t) {
             else if (pass == 1) DrawLineEx(a, b, th, (j % 2) ? shade : fill);
             else DrawLineEx(Vector2{a.x, a.y - 1}, Vector2{b.x, b.y - 1}, std::max(1.f, th * 0.3f), hi);
         }
+        // Blend the articulated links at every joint so the silhouette reads
+        // as one living tapered appendage rather than a row of separate rods.
+        for (int j = 1; j < Tentacle::N; j++) {
+            float f = 1.f - (float)j / Tentacle::N;
+            float jr = 1.25f + W.R * 0.17f * f;
+            Vector2 joint = P(tt.p[j], ox, oy);
+            DrawCircle((int)joint.x, (int)joint.y, jr + 1.f, line);
+            DrawCircle((int)joint.x, (int)joint.y, jr, (j & 1) ? shade : fill);
+            DrawCircle((int)joint.x - 1, (int)joint.y - 1, std::max(1.f, jr * 0.28f), hi);
+        }
         Vector2 tip = P(tt.p[Tentacle::N], ox, oy);
         float tr = 2.5f + W.R * 0.07f;
         DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
