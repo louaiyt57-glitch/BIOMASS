@@ -497,14 +497,23 @@ static void drawPlayer(float ox, float oy, float t) {
         // that drives the existing tapered pixel-art stroke renderer.
         TentacleRig& rig = gPlayerRigs[i];
         rig.seedPose(tt, i);
-        const float movement = clampf((std::fabs(W.vel.x) +
-                                       std::fabs(W.vel.y) * 0.25f) / 240.f, 0.f, 1.f);
-        const float action = (W.atkT > 0.f || W.dashT > 0.f || W.hurt > 0.01f ||
-                              W.rageT > 0.f) ? 1.f : movement;
-        const float waveScale = tt.pinned ? 0.25f :
-                                ((W.held >= 0 && W.heldArm == i) ? 0.12f : 1.f);
-        rig.solve(tt.p[0], tt.p[Tentacle::N], t + float(i) * 0.31f,
-                  action, 1.8f * waveScale);
+        // Feed the live gameplay state into each appendage's own motion profile.
+        // The profile steers the FABRIK pole; it never changes physics anchors or link lengths.
+        TentacleMotionInput motion;
+        motion.time = t;
+        motion.moveSpeed = std::hypot(W.vel.x, W.vel.y * 0.25f);
+        motion.grounded = W.onGround;
+        motion.attacking = W.atkT > 0.f;
+        motion.airborne = !W.onGround;
+        motion.dashing = W.dashT > 0.f;
+        motion.enraged = W.rageT > 0.f;
+        motion.impact = W.hurt > 0.01f;
+        motion.landing = W.landSquash > 0.01f;
+        motion.pinned = tt.pinned;
+        motion.held = W.held >= 0 && W.heldArm == i;
+        const V2 authoredPole = rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]);
+        const V2 animatedPole = TentacleMotion::bendDirection(authoredPole, i, motion);
+        rig.solve(tt.p[0], tt.p[Tentacle::N], animatedPole);
         for (int j = 0; j < Tentacle::N; j++) {
             const float along = (float)j / (float)Tentacle::N;
             const float taper = 1.f - along;
