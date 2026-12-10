@@ -54,6 +54,20 @@ int main() {
         CHECK(len(unchanged - freePoint) < 0.01f, "free tentacle joint remains unchanged");
     }
 
+    // ===== نقاط ارتكاز المجسات تبقى على سطح الجدار لا داخله =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.tiles[20][20] = SOLID;
+        Tentacle anchor;
+        V2 hit(20 * TILE + 1.f, 20 * TILE + 8.f);
+        w.setPin(anchor, hit, V2(hit.x - 20.f, hit.y));
+        CHECK(anchor.pinned && !w.solidPx(anchor.pin), "tentacle anchor is offset outside the wall");
+        CHECK(w.pinStillAttached(anchor), "surface anchor recognizes the wall behind it");
+        anchor.pin -= V2(5.f, 0.f);
+        CHECK(!w.pinStillAttached(anchor), "anchor releases after losing wall contact");
+    }
+
     // ===== اختبار سلسلة المجس كاملة في ممر ضيق =====
     {
         World w; w.init();
