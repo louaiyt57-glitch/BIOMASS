@@ -2,9 +2,9 @@
 
 ## Owner-approved direction
 
-This branch begins a deliberate visual and gameplay identity change for BIOMASS. The previous small red one-eyed creature design is retired as the player identity. Do not keep mixing its silhouette, head, eye, six-tentacle layout, or old layer plan into the new protagonist.
+This document defines the approved visual and gameplay direction for BIOMASS on the original main branch. The previous small red one-eyed creature is NOT retired or deleted: preserve its original silhouette, eye, six curved organic tentacles, small legs, and pixel-art outline. It is being repurposed as a distinct boss character. Do not merge its silhouette into the new protagonist.
 
-The new protagonist is a single evolving organic biomass organism inspired by the owner's gameplay reference: a low, irregular crimson living mass that can spread across floors, climb walls, extend long tendrils, gather itself into a compact moving form, and expand into a large threatening form. It should read as one organism in every state, not as a collection of unrelated monsters.
+The new player protagonist is a separate, larger evolving organic biomass organism inspired by the owner's gameplay reference: a low, irregular crimson living mass that can spread across floors, climb walls, extend long tendrils, gather itself into a compact moving form, and expand into a large threatening form. It should read as one organism in every state, not as a collection of unrelated monsters.
 
 ## Visual direction
 
@@ -45,7 +45,7 @@ Create separate, reviewable assets rather than collages:
 - Player: core silhouette states, front/rear biomass lobes, individual tendril segments/tips, contact decals, organic fluid effects, and transition frames.
 - Environments: multiple distinct laboratory rooms and connected corridors, with foreground/midground/background layers and reusable tiles/props.
 - Gameplay props: grabbable rails, ledges, vents, lift mechanisms, breakable panels, doors, switches, tanks, and hazards.
-- Enemies and bosses: distinct silhouettes that belong to the same facility and do not imitate the protagonist.
+- Enemies and bosses: distinct silhouettes that belong to the same facility and do not imitate the protagonist. Preserve the original small one-eyed six-tentacle character as one of the bosses.
 - UI: health/biomass resource, evolution indicators, ability icons, pause/settings, stage map, win/defeat screens.
 - VFX: tendril impact, surface grip, biomass spread/retract, tank bubbles, steam, sparks, warning lights, and transformation effects.
 
@@ -53,7 +53,7 @@ Each production asset must have a clear filename, dimensions, transparency rules
 
 ## Implementation order
 
-1. Lock the new protagonist silhouette and its compact / spread / wall-climb / attack shape states.
+1. Lock the new protagonist silhouette and its compact / spread / wall-climb / attack shape states while preserving the original creature as a separate boss.
 2. Build one playable tendril end-to-end: extension, anchor validation, pull, release, collision, and smooth visual deformation.
 3. Add additional tendrils only after the first is visually stable and readable.
 4. Integrate body-mass deformation and transition blending.
@@ -62,9 +62,16 @@ Each production asset must have a clear filename, dimensions, transparency rules
 7. Expand to the remaining rooms, enemies, bosses, props, UI, and VFX.
 8. Run the full build, CTest suite, and deterministic visual QA before calling the stage complete.
 
+## Boss assimilation and transformation
+
+Defeating a boss must NOT immediately unlock its form. The boss leaves a consumable biomass remnant. The player must approach it and perform the consume action; only after the consume completes is that boss form unlocked. The player can then switch between the base biomass form and every assimilated boss form.
+
+Each assimilated form needs its own authored identity and gameplay profile: movement, traversal, attacks, cooldowns, strengths, weaknesses, collision dimensions, animation state, and transition. Initial planned archetypes are tentacle/grappler, armored/tank, speed/dash, burrower, and wide-spread biomass. Map existing bosses to these archetypes only where their actual behavior supports the match; do not claim an archetype exists until implemented and tested. Persist unlocked forms safely in the save data, with backward-compatible loading.
+
 ## Repository safety
 
-- This reboot is isolated on `feature/biomass-organic-identity-reboot`.
+- All approved production work targets the original `main` branch. Do not create another feature branch.
 - Do not overwrite or merge the existing draft PR or its feature branch.
 - Keep all work reviewable in commits. Do not claim an image is integrated, a rig is complete, or an animation is verified until the actual game build demonstrates it.
-- Existing code is a technical starting point only; old player-specific assumptions must be audited before reuse.
+- Existing code is a technical starting point only; audit player-specific assumptions before reuse.
+- Preserve all existing character assets unless a replacement is explicitly approved.
