@@ -608,7 +608,7 @@ struct World {
                 }
             }
             if (!tt.pinned) tt.target = pos + mv * (reach * 0.85f);
-            if (tt.pinned) { pinsCount++; if (tt.pin.y > pos.y + 6) below++; }
+            if (tt.pinned) { pinsCount++; if (isFloorAnchor(tt)) below++; }
         }
 
         // --- القوى: أرجل نوابض ---
