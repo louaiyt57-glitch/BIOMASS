@@ -391,7 +391,7 @@ static void drawEnemy(const Body& b, float ox, float oy, float t, float scale = 
     float dirv = b.face >= 0 ? 1.f : -1.f;
     PRect R6[6]; V2 pv[6]; partRects(b.kind, tx.width, tx.height, R6, pv);
     float ang[5], bob, lean; limbAngles(b, t, ang, bob, lean);
-    if (info(b.kind).boss) bm::constrainSpritePose(b.kind, ang);
+    bm::constrainSpritePose(b.kind, ang);
     if (!dead && !air) a += lean * (b.face >= 0 ? 1.f : -1.f);
     const PartInfo& PIr = PINFO[b.kind];
     int legsLost = ((b.lost & P_LEG_B) ? 1 : 0) + ((b.lost & P_LEG_F) ? 1 : 0);
