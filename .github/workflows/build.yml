@@ -1,9 +1,11 @@
 name: build
 
+# Development is intentionally not auto-tested on every commit.
+# Run the full build, gameplay capture, and test suite manually at the final QA gate.
 on:
+  workflow_dispatch:
   push:
-    branches: [main, master]
-  pull_request:
+    branches: [feature/organic-tentacle-rig-latest]
 
 permissions:
   contents: read
@@ -26,7 +28,8 @@ jobs:
             ninja-build \
             libgl1-mesa-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libasound2-dev
+            libasound2-dev \
+            xvfb
 
       # raylib is fetched by CMake into build/_deps; cache it so PRs do not
       # re-clone and rebuild the pinned 5.5 release every run.
@@ -37,10 +40,28 @@ jobs:
           key: raylib-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBIOMASS_ENABLE_SCREENSHOT_TESTS=ON
 
       - name: Build
         run: cmake --build build --parallel
 
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Capture transformation and boss poses
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: |
+          mkdir -p screenshots
+          for morph in 0 1 2 3; do
+            BM_MORPH=$morph BM_CAPTURE_SCRIPT=1 BM_CAPTURE_FRAMES=360 BM_CAPTURE_EVERY=45 BM_CAPTURE=screenshots/morph-$morph.png xvfb-run -a ./build/biomass
+          done
+          BM_DEMO=1 BM_CAPTURE_FRAMES=120 BM_CAPTURE=screenshots/boss-roster.png xvfb-run -a ./build/biomass
+          BM_MORPH=3 BM_SPIN=1 BM_CAPTURE_SCRIPT=1 BM_CAPTURE_FRAMES=360 BM_CAPTURE_EVERY=45 BM_CAPTURE=screenshots/eye-spin.png xvfb-run -a ./build/biomass
+
+      - name: Upload visual QA captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: biomass-visual-qa
+          path: screenshots/*.png
+          if-no-files-found: error

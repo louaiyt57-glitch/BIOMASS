@@ -180,7 +180,7 @@ struct World {
     float dashT = 0; int bossesDown = 0;
     // ---------- التحوّل إلى الزعماء (يُفتح بقتل الزعيم) ----------
     // 0 الوحش الأساسي، 1 الحارس النخبة (نحيف سريع)، 2 المتحوّل (عضلات)، 3 وحدة الاحتواء (عملاق مدرّع)
-    int unlocked = 0, morph = 0; float beamT = 0, hasteT = 0, morphFlash = 0, spinT = 0, spinAng = 0; V2 beamDir = V2(1, 0);
+    int unlocked = 0, morph = 0; float beamT = 0, hasteT = 0, morphFlash = 0, spinT = 0, spinAng = 0, abilityPoseT = 0; int abilityPose = 0; V2 beamDir = V2(1, 0);
     static constexpr float M_R[4] = {0, 10.f, 17.f, 12.f};          // نصف قطر شكل الزعيم
     static constexpr float M_SPEED[4] = {1.f, 1.35f, 0.95f, 0.7f};
     static constexpr float M_POWER[4] = {1.f, 0.9f, 1.6f, 1.3f};
@@ -198,7 +198,7 @@ struct World {
     void setMorph(int m) {
         if (m < 0 || m > 3 || (m > 0 && !(unlocked & (1 << (m - 1))))) return;
         if (held >= 0 && held < (int)bodies.size()) { bodies[held].st = B_THROWN; } held = -1; heldArm = -1; spinT = 0;
-        morph = m; R = formR(); morphFlash = 0.8f; burst(pos, 30, 150, 0, 0.8f); shake = std::max(shake, 6.f); emit(SFX_LEVELUP);
+        morph = m; R = formR(); abilityPose = 0; abilityPoseT = 0; morphFlash = 0.8f; burst(pos, 30, 150, 0, 0.8f); shake = std::max(shake, 6.f); emit(SFX_LEVELUP);
         static const char* const nm[4] = {"MONSTER", "EXPERIMENT FORM (slim): 1 blink 2 blade-storm 3 haste", "MUTANT FORM (muscle): 1 charge 2 mega-slam 3 rage", "EYE FORM (flying): jump = fly, 1 dash 2 SPIN-BLADES 3 overload"};
         msg = nm[m]; msgT = 2.f;
     }
@@ -277,7 +277,7 @@ struct World {
         }
         pos = V2(5 * (float)TILE, 29 * (float)TILE - 20.f); vel = V2();
         R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
-        unlocked = morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
+        unlocked = morph = 0; beamT = hasteT = morphFlash = spinT = abilityPoseT = 0; abilityPose = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
         for (auto& tt : t) {
@@ -498,7 +498,7 @@ struct World {
     }
 
     void stepPlayer(float dt, const Input& in) {
-        for (float* c : {&cdDash, &cdShock, &cdRage, &noPin, &throwLock, &hurt, &levelFlash, &rageT, &dashT, &cdAtk, &atkT, &beamT, &hasteT, &morphFlash, &spinT})
+        for (float* c : {&cdDash, &cdShock, &cdRage, &noPin, &throwLock, &hurt, &levelFlash, &rageT, &dashT, &cdAtk, &atkT, &beamT, &hasteT, &morphFlash, &spinT, &abilityPoseT})
             if (*c > 0) *c = std::max(0.f, *c - dt);
         if (msgT > 0) msgT -= dt;
         validateHeld();
@@ -679,6 +679,7 @@ struct World {
         } else if (in.ab2 && has(2) && cdShock <= 0 && morph == 3) {    // دوران الشفرات: مجسات العين الحادة تدور وتقتل كل من يقترب
             cdShock = M_CD2[3]; spinT = 2.6f; shake = 5; burst(pos, 20, 150, 2, 0.5f);
         } else if (in.ab2 && has(2) && cdShock <= 0) {
+            if (morph == 2) { abilityPose = 2; abilityPoseT = 0.48f; }
             cdShock = morph == 2 ? M_CD2[2] : maxShock; float WR = morph == 2 ? 170.f : 110.f, WD = morph == 2 ? 2.2f : 1.f; shake = 7; burst(pos + V2(0, R), 30, 150, 1, 0.5f);
             { int px = (int)(pos.x / TILE), py = (int)(pos.y / TILE);
               for (int yy = py - 6; yy <= py + 6; yy++) for (int xx = px - 6; xx <= px + 6; xx++)

@@ -4,9 +4,15 @@
 #include "ui.h"
 #include "sprites.h"
 #include "sprites_enemies.h"
+#include "rig.h"
+#include "tentacle_motion.h"
+#include "sprite_pose_rig.h"
+#include "character_motion.h"
+#include "player_body_motion.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #if defined(__unix__) || defined(__APPLE__)
 #include <unistd.h>
@@ -306,16 +312,29 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
     bool dead = b.st == B_DEAD, air = b.st == B_THROWN || b.st == B_HELD, fly = info(b.kind).flying;
     bool flee = b.st == B_FLEE;
     bool moving = b.grounded > 0 && std::fabs(b.vel.x) > 6.f;
-    float ph = t * (flee ? 18.f : (b.kind == MUTANT && b.phase == 2 ? 16.f : (b.kind == EXPERIMENT ? 13.f : 9.f))) + b.pos.x * 0.3f;
+    const CharacterMotionProfile profile = characterMotionProfile(b.kind);
+    const float baseFrequency = flee ? 18.f : (b.kind == MUTANT && b.phase == 2 ? 16.f : profile.gaitFrequency);
+    float ph = t * baseFrequency + b.pos.x * 0.3f;
     float sw = std::sin(ph), spd = clampf(std::fabs(b.vel.x) / 40.f, 0.35f, 1.f);
-    bob = std::sin(t * 2.f + b.home.x) * 0.4f;
+    bob = std::sin(t * profile.idleFrequency + b.home.x) * profile.bodyBob;
     float mob = 1.f;  // الساق المفقودة لا تتأرجح
     if (dead) { ang[0] = 0.35f; ang[1] = 0.55f; ang[2] = -0.3f; ang[3] = 0.25f; ang[4] = -0.25f; bob = 0; return; }
     if (air) { for (int i = 0; i < 5; i++) ang[i] = 0.9f * std::sin(t * 14.f + i * 1.7f); return; }
     if (fly) {
-        float fl = std::sin(t * 14.f + b.home.x);
-        { ang[1] = 0.55f + 0.5f * fl; ang[2] = 0.55f - 0.5f * fl; }
-        bob = std::sin(t * 4.f + b.home.x) * 1.5f; return;
+        float fl = std::sin(t * profile.hoverFrequency + b.home.x);
+        if (b.kind == CONTAIN) {
+            // Containment boss: heavy hovering, guarded idle, then broad two-arm attack.
+            bob = std::sin(t * profile.hoverFrequency + b.home.x) * profile.bodyBob;
+            ang[0] = 0.04f * std::sin(t * 2.2f);
+            ang[1] = 0.35f + profile.hoverAmplitude * fl;
+            ang[2] = 0.35f - profile.hoverAmplitude * fl;
+            if (b.phase == 1) { ang[1] = 1.65f; ang[2] = 1.65f; ang[0] = -0.18f; }
+            else if (b.phase == 2) { ang[1] = -0.75f; ang[2] = -0.75f; ang[0] = 0.22f; }
+        } else {
+            { ang[1] = 0.55f + profile.hoverAmplitude * fl; ang[2] = 0.55f - profile.hoverAmplitude * fl; }
+            bob = std::sin(t * profile.hoverFrequency * 0.32f + b.home.x) * profile.bodyBob;
+        }
+        return;
     }
     const KindInfo& KK = info(b.kind);
     bool inAir = b.grounded <= 0 && b.st != B_HELD;
@@ -326,19 +345,21 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
         lean = up ? 0.1f : -0.05f;
     } else if (moving) {
         lean = clampf(std::fabs(b.vel.x) / 120.f, 0.f, 0.14f);
-        ang[3] = sw * 0.75f * spd * mob; ang[4] = -sw * 0.75f * spd * mob;
-        ang[1] = -sw * 0.6f * spd; ang[2] = sw * 0.6f * spd;
+        ang[3] = sw * profile.legSwing * spd * mob; ang[4] = -sw * profile.legSwing * spd * mob;
+        ang[1] = -sw * profile.armSwing * spd; ang[2] = sw * profile.armSwing * spd;
         ang[0] = 0.08f * std::sin(ph * 2.f);
         bob = -std::fabs(sw) * 1.3f * spd;
         if (b.kind == SPIDER) { ang[3] = std::sin(ph * 1.6f) * 0.45f; ang[4] = -std::sin(ph * 1.6f) * 0.45f; }
     } else {
-        ang[1] = 0.1f * std::sin(t * 2.f + b.home.x); ang[2] = -ang[1]; ang[0] = 0.05f * std::sin(t * 1.5f);
+        ang[1] = profile.idleSway * std::sin(t * profile.idleFrequency + b.home.x);
+        ang[2] = -ang[1];
+        ang[0] = profile.idleSway * 0.5f * std::sin(t * profile.idleFrequency * 0.75f);
     }
     if (flee) { ang[1] = 2.3f + 0.3f * std::sin(t * 22.f); ang[2] = 2.6f - 0.3f * std::sin(t * 22.f); }
     if (KK.melee > 0 && b.st != B_FLEE) {
         float dd = len(W.pos - b.pos);
-        if (b.hitCd > 0.45f) { float k = (b.hitCd - 0.45f) / 0.25f; ang[1] = ang[2] = 2.0f * k + 0.3f; ang[0] = 0.35f; lean = 0.3f * k; }     // ضربة
-        else if (b.hitCd <= 0 && dd < b.r + W.R + 22.f && W.state == 0) { ang[1] = ang[2] = -0.7f + 0.1f * std::sin(t * 25.f); ang[0] = -0.2f; lean = -0.12f; }   // تحضير
+        if (b.hitCd > 0.45f) { float k = (b.hitCd - 0.45f) / 0.25f; ang[1] = profile.hitRecoil * k + 0.3f; ang[2] = profile.hitRecoil * 0.78f * k + 0.3f; ang[0] = 0.35f; lean = 0.3f * k; }     // ضربة
+        else if (b.hitCd <= 0 && dd < b.r + W.R + 22.f && W.state == 0) { ang[1] = ang[2] = -profile.attackWindup + 0.1f * std::sin(t * 25.f); ang[0] = -0.2f; lean = -0.12f; }   // تحضير
     }
     bool gun = b.kind == SOLDIER || b.kind == HEAVY;
     if (gun && (b.shootT < 0.5f || b.shots > 0 || b.kind == SOLDIER)) { ang[2] = 1.45f + 0.1f * std::sin(t * 3.f); ang[1] = 0.8f; }
@@ -346,9 +367,14 @@ static void limbAngles(const Body& b, float t, float ang[5], float& bob, float& 
         if (b.phase == 1) { ang[1] = ang[2] = 2.5f + 0.15f * std::sin(t * 30.f); ang[0] = -0.25f; }
         else if (b.phase == 2) { ang[2] = 1.3f; ang[1] = 1.0f; ang[0] = 0.3f; }
     }
+    if (b.kind == ELITE) {
+        // Elite boss: compact blade guard, cross-body strike, then recovery pose.
+        if (b.shots > 0) { ang[0] = -0.08f; ang[1] = 0.35f; ang[2] = 1.45f; }
+        if (b.hitCd > 0.45f) { ang[0] = 0.28f; ang[1] = 1.95f; ang[2] = 1.95f; ang[3] = -0.2f; ang[4] = -0.2f; }
+    }
     if (b.kind == SPIDER && b.grounded <= 0) { ang[3] = 0.8f; ang[4] = -0.8f; }
     if (b.kind == EXPERIMENT && !moving) { ang[1] = 0.3f * std::sin(t * 5.f + b.pos.x); ang[2] = -ang[1]; }
-    if (b.flash > 0.f) { float k = clampf(b.flash / 0.15f, 0.f, 1.f); ang[0] = -0.45f * k; ang[1] += 0.9f * k; ang[2] += 0.7f * k; lean = -0.22f * k; }   // ارتداد الضربة
+    if (b.flash > 0.f) { float k = clampf(b.flash / 0.15f, 0.f, 1.f); ang[0] = -0.45f * k; ang[1] += profile.hitRecoil * k; ang[2] += profile.hitRecoil * 0.78f * k; lean = -0.22f * k; }   // ارتداد الضربة
     if (b.stun > 0.f && b.kind != MUTANT) { ang[0] = 0.4f; ang[1] = ang[2] = 0.3f * std::sin(t * 14.f); lean = 0.08f * std::sin(t * 9.f); }               // دوار
     if (fly) lean = clampf(b.vel.x * 0.004f, -0.3f, 0.3f);
 }
@@ -366,6 +392,7 @@ static void drawEnemy(const Body& b, float ox, float oy, float t, float scale = 
     float dirv = b.face >= 0 ? 1.f : -1.f;
     PRect R6[6]; V2 pv[6]; partRects(b.kind, tx.width, tx.height, R6, pv);
     float ang[5], bob, lean; limbAngles(b, t, ang, bob, lean);
+    bm::constrainSpritePose(b.kind, ang);
     if (!dead && !air) a += lean * (b.face >= 0 ? 1.f : -1.f);
     const PartInfo& PIr = PINFO[b.kind];
     int legsLost = ((b.lost & P_LEG_B) ? 1 : 0) + ((b.lost & P_LEG_F) ? 1 : 0);
@@ -385,10 +412,16 @@ static void drawEnemy(const Body& b, float ox, float oy, float t, float scale = 
         float ap = pi == 5 ? 0.f : ang[pi];
         V2 loc((pv[pi].x - ax0) * dirv * SC, (pv[pi].y - ay0) * SC);
         V2 w = rot(loc, a);
-        Rectangle src = {r.x, r.y, dirv > 0 ? r.w : -r.w, r.h};
-        float ox2 = pv[pi].x - r.x; if (dirv < 0) ox2 = r.w - ox2;
-        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), std::floor(r.w * SC + 0.5f), std::floor(r.h * SC + 0.5f)};
-        DrawTexturePro(tx, src, dst, Vector2{ox2 * SC, (pv[pi].y - r.y) * SC}, (a - ap * dirv) * 57.2958f, tint);
+        // Overlap adjacent cut-outs by two source pixels. The source art is one
+        // connected sprite; zero-overlap crops expose transparent cracks as soon
+        // as limbs rotate. Keep the authored pivot unchanged inside the expanded crop.
+        const int sx0 = std::max(0, (int)r.x - 2), sy0 = std::max(0, (int)r.y - 2);
+        const int sx1 = std::min((int)tw, (int)(r.x + r.w) + 2), sy1 = std::min((int)th, (int)(r.y + r.h) + 2);
+        const float rw = (float)(sx1 - sx0), rh = (float)(sy1 - sy0);
+        Rectangle src = {(float)sx0, (float)sy0, dirv > 0 ? rw : -rw, rh};
+        float ox2 = pv[pi].x - sx0; if (dirv < 0) ox2 = rw - ox2;
+        Rectangle dst = {std::floor(cc.x + w.x + 0.5f), std::floor(cc.y + w.y + 0.5f), std::floor(rw * SC + 0.5f), std::floor(rh * SC + 0.5f)};
+        DrawTexturePro(tx, src, dst, Vector2{ox2 * SC, (pv[pi].y - sy0) * SC}, (a - ap * dirv) * 57.2958f, tint);
     };
     drawPart(1); drawPart(3); drawPart(5); drawPart(0); drawPart(4); drawPart(2);
     if (b.st == B_FLEE) { DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 2, 2, 4, C(255, 220, 60)); DrawRectangle((int)c.x - 1, (int)c.y - (int)(th * SC) + 8, 2, 1, C(255, 220, 60)); }
@@ -452,27 +485,48 @@ static void loadSprites() {
     }
 }
 
+static TentacleRig gPlayerRigs[6];
 static void drawPlayer(float ox, float oy, float t) {
-    (void)t;
     bool rage = W.rageT > 0;
-    Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), hi = C(255, 96, 104), line = C(22, 0, 6);
+    Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), line = C(22, 0, 6);
     // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
     for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
-        for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
-            float f = 1.f - (float)j / Tentacle::N;
-            float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
-            Vector2 a = P(tt.p[j], ox, oy), b = P(tt.p[j + 1], ox, oy);
-            if (pass == 0) DrawLineEx(a, b, th + 2.f, line);
-            else if (pass == 1) DrawLineEx(a, b, th, (j % 2) ? shade : fill);
-            else DrawLineEx(Vector2{a.x, a.y - 1}, Vector2{b.x, b.y - 1}, std::max(1.f, th * 0.3f), hi);
+        // Build a render skeleton from the live physics pose. Physics remains
+        // authoritative for pinning/collisions; FABRIK supplies the bone chain
+        // that drives the existing tapered pixel-art stroke renderer.
+        TentacleRig& rig = gPlayerRigs[i];
+        rig.seedPose(tt, i);
+        // Feed the live gameplay state into each appendage's own motion profile.
+        // The profile steers the FABRIK pole; it never changes physics anchors or link lengths.
+        TentacleMotionInput motion;
+        motion.time = t;
+        motion.moveSpeed = std::hypot(W.vel.x, W.vel.y * 0.25f);
+        motion.grounded = W.onGround;
+        motion.attacking = W.atkT > 0.f;
+        motion.airborne = !W.onGround;
+        motion.dashing = W.dashT > 0.f;
+        motion.enraged = W.rageT > 0.f;
+        motion.impact = W.hurt > 0.01f;
+        motion.landing = W.landSquash > 0.01f;
+        motion.pinned = tt.pinned;
+        motion.held = W.held >= 0 && W.heldArm == i;
+        const V2 authoredPole = rig.preferredBendFor(tt.p[0], tt.p[Tentacle::N]);
+        const V2 animatedPole = TentacleMotion::bendDirection(authoredPole, i, motion);
+        rig.solve(tt.p[0], tt.p[Tentacle::N], animatedPole);
+        for (int j = 0; j < Tentacle::N; j++) {
+            const float along = (float)j / (float)Tentacle::N;
+            const float taper = 1.f - along;
+            const float th = 2.5f + W.R * 0.34f * taper + (j > Tentacle::N - 3 ? 1.f : 0.f);
+            const Vector2 a = P(rig.joints[j], ox, oy), b = P(rig.joints[j + 1], ox, oy);
+            DrawLineEx(a, b, th + 2.f, line);
+            DrawLineEx(a, b, th, (j % 2) ? shade : fill);
         }
-        Vector2 tip = P(tt.p[Tentacle::N], ox, oy);
-        float tr = 2.5f + W.R * 0.07f;
-        DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
-        DrawCircle((int)tip.x - 1, (int)tip.y - 1, 1.f, hi);
-        DrawCircle((int)tip.x, (int)tip.y + 1, std::max(1.f, tr * 0.45f), line);
-        if (tt.pinned) DrawCircle((int)tip.x, (int)tip.y + 1, 1.f, C(255, 255, 255));
+        Vector2 tip = P(rig.joints[Tentacle::N], ox, oy);
+        // Rounded dark organic tip: no glint, white pin flash, or pulsing highlight.
+        const float tr = 2.5f + W.R * 0.07f;
+        DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line);
+        DrawCircle((int)tip.x, (int)tip.y, tr, C(34, 5, 12));
     }
     // الجسم: الشكل حسب التطور
     int f = W.form();
@@ -481,53 +535,214 @@ static void drawPlayer(float ox, float oy, float t) {
     float sw = (float)gSpr[f].width * s, sh = (float)gSpr[f].height * s;
     Vector2 c = P(W.pos, ox, oy);
     Rectangle src = {0, 0, W.facing >= 0 ? (float)gSpr[f].width : -(float)gSpr[f].width, (float)gSpr[f].height};
-    // حركة: تنفس + انضغاط عند الهبوط + تمدد بالقفز + ميلان مع السرعة
-    float breathe = std::sin(t * 3.2f) * 0.03f + std::sin(W.stepPhase * 3.14f) * 0.025f * clampf(std::fabs(W.vel.x) / 60.f, 0, 1);
-    float sy = 1.f + breathe - W.landSquash * 0.22f + clampf(-W.vel.y / 700.f, 0.f, 0.15f);
-    float sx = 1.f - breathe * 0.6f + W.landSquash * 0.18f - clampf(-W.vel.y / 700.f, 0.f, 0.15f) * 0.5f;
-    if (W.dashT > 0) { sx *= 1.28f; sy *= 0.82f; }                                   // اندفاع: تمدد أفقي
-    if (W.atkT > 0) { float k = W.atkT / 0.2f; float ex = (k > 0.7f) ? -0.12f : 0.14f; sx *= 1.f + ex * std::fabs(W.atkDir.x); sy *= 1.f - ex * 0.6f * std::fabs(W.atkDir.x) + 0.1f * std::fabs(W.atkDir.y) * (k < 0.7f); }
-    float tilt = clampf(W.vel.x * 0.0016f, -0.22f, 0.22f) + clampf(W.vel.y * 0.0004f, -0.1f, 0.1f) * W.facing;
+    // The base creature keeps its exact authored sprite silhouette. A small
+    // smoothed pose controller adds breathing, gait bob, attack anticipation,
+    // dash stretch and impact recovery without splitting or redrawing pixels.
+    static PlayerBodyMotion baseBodyMotion;
+    const PlayerBodyPose basePose = baseBodyMotion.update(
+        t, W.vel, W.onGround, W.stepPhase, W.atkT, W.atkDir,
+        W.dashT, W.hurt, W.landSquash);
+    float sy = basePose.scaleY + clampf(-W.vel.y / 900.f, 0.f, 0.08f);
+    float sx = basePose.scaleX - clampf(-W.vel.y / 900.f, 0.f, 0.04f);
+    float tilt = basePose.tilt;
     float dw = std::floor(sw * sx + 0.5f), dh = std::floor(sh * sy + 0.5f);
-    Rectangle dst = {std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + 0.5f), dw, dh};
+    // Anchor the sprite by its feet: the body's bottom edge sits just above
+    // the physics radius. The old top-left placement put the sprite off-center.
+    Rectangle dst = {
+        std::floor(c.x - dw * 0.5f + 0.5f),
+        std::floor(c.y + W.R + 1.f - dh + basePose.bob + 0.5f),
+        dw, dh
+    };
     Color tint = WHITE;
     if (rage) tint = C(255, 120, 190);
     if (W.hurt > 0) tint = C(255, 150, 150);
-    if (W.morph > 0) {      // شكل التحوّل: صورة الوحش كاملة (بلا تقطيع) بحركة جسم كامل: مشي، قفز، ضربة، تحليق، دوران
-        static const int msi[4] = {0, 9, 6, 8};           // رسم التجربة / المتحوّل / العين
-        static const float bR[4] = {1, 7.f, 16.f, 10.f};
-        const Texture2D& MT = gEn[msi[W.morph]]; float k = W.R / bR[W.morph];
-        float mw = (float)MT.width * k, mh = (float)MT.height * k;
-        bool eyeF = W.morph == 3, run = (W.onGround || eyeF) && std::fabs(W.vel.x) > 8.f;
-        float ph = W.stepPhase * 3.14159f;
-        float bob = 0, ssx = 1, ssy = 1, rot = 0;
-        if (eyeF) {
-            bob = std::sin(t * 3.f) * 2.5f; ssy += std::sin(t * 6.f) * 0.025f; ssx -= std::sin(t * 6.f) * 0.025f;
-            rot = clampf(W.vel.x * 0.004f, -0.35f, 0.35f) * (W.facing >= 0 ? 1.f : 1.f);
-            if (W.spinT > 0) rot = W.spinAng;
+    if (W.morph > 0) {
+        // Each unlocked form reuses its own boss cut-out skeleton and original sprite.
+        // The art is not redrawn: head, arms, legs and torso rotate around authored pivots.
+        static const Kind morphKind[4] = {HUMAN, ELITE, MUTANT, CONTAIN};
+        static const int morphSprite[4] = {0, 9, 6, 8};
+        static const float morphBaseR[4] = {1.f, 7.f, 16.f, 10.f};
+        const Kind sk = morphKind[W.morph];
+        const Texture2D& MT = gEn[morphSprite[W.morph]];
+        const float sc = W.R / morphBaseR[W.morph];
+        const float tw = (float)MT.width, th = (float)MT.height;
+        const bool eyeF = W.morph == 3;
+        const bool run = !eyeF && W.onGround && std::fabs(W.vel.x) > 8.f;
+        const float ph = W.stepPhase * 3.14159265f;
+        const float move = run ? std::sin(ph) : 0.f;
+        float ang[5] = {0, 0, 0, 0, 0};
+        float bob = eyeF ? std::sin(t * 3.f) * 2.5f : 0.f;
+        float torsoTurn = 0.f;
+        if (run) {
+            ang[1] = -move * (W.morph == 2 ? 0.72f : 0.58f);
+            ang[2] =  move * (W.morph == 2 ? 0.72f : 0.58f);
+            ang[3] =  move * 0.72f;
+            ang[4] = -move * 0.72f;
+            bob += -std::fabs(move) * 2.4f;
+            torsoTurn = clampf(std::fabs(W.vel.x) * 0.0014f, 0.f, 0.12f) * W.facing;
         } else {
-            if (run) { bob = -std::fabs(std::sin(ph)) * 2.6f; ssy += 0.05f * std::sin(ph * 2.f); ssx -= 0.04f * std::sin(ph * 2.f); rot = clampf(std::fabs(W.vel.x) * 0.0016f, 0.f, 0.14f) * W.facing; }
-            else { float br = std::sin(t * 2.4f) * 0.022f; ssy += br; ssx -= br * 0.6f; }
-            if (!W.onGround) { float st = clampf(-W.vel.y / 500.f, -0.12f, 0.16f); ssy += st; ssx -= st * 0.6f; }
-            ssy -= W.landSquash * 0.2f; ssx += W.landSquash * 0.16f;
-            if (W.atkT > 0) { float a2 = W.atkT / 0.2f; ssx += (a2 > 0.7f ? -0.1f : 0.16f) * std::fabs(W.atkDir.x); rot += W.facing * (a2 > 0.7f ? -0.12f : 0.2f) * std::fabs(W.atkDir.x); }
-            if (W.dashT > 0) { ssx *= 1.22f; ssy *= 0.86f; rot = W.facing * 0.3f; }
+            ang[1] = 0.10f * std::sin(t * 2.1f + W.pos.x * 0.01f);
+            ang[2] = -ang[1];
         }
-        float dw = std::floor(mw * ssx + 0.5f), dh = std::floor(mh * ssy + 0.5f);
-        Rectangle msrc = {0, 0, W.facing >= 0 ? (float)MT.width : -(float)MT.width, (float)MT.height};
-        Color mt = W.hurt > 0 ? C(255, 150, 150) : ((W.rageT > 0 || W.hasteT > 0) ? C(255, 215, 225) : WHITE);
-        if (eyeF) DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh * 0.5f}, rot * 57.2958f, mt);
-        else DrawTexturePro(MT, msrc, Rectangle{std::floor(c.x + 0.5f), std::floor(c.y + W.R + 1.f + bob + 0.5f), dw, dh}, Vector2{dw * 0.5f, dh}, rot * 57.2958f, mt);
-        if (W.morphFlash > 0) DrawCircleGradient((int)c.x, (int)c.y, 30 + (int)(W.morphFlash * 40), C(255, 255, 255, (int)(150 * W.morphFlash)), C(255, 60, 60, 0));
-        if (W.spinT > 0) {
-            for (int q = 0; q < 6; q++) { float aa = W.spinAng + q * 1.0472f; float r0 = W.R + 4, r1 = W.R + 26;
-                DrawLineEx(Vector2{c.x + std::cos(aa) * r0, c.y + std::sin(aa) * r0}, Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, 2.f, C(255, 235, 240, 220));
-                DrawLineEx(Vector2{c.x + std::cos(aa) * r1, c.y + std::sin(aa) * r1}, Vector2{c.x + std::cos(aa + 0.35f) * (r1 - 5), c.y + std::sin(aa + 0.35f) * (r1 - 5)}, 2.f, C(255, 90, 110, 200)); }
-            DrawCircleLines((int)c.x, (int)c.y, W.R + 26.f, C(255, 90, 110, 120));
+        if (eyeF) {
+            // The eye form is airborne: use a hovering/fin cycle, never a ground run.
+            const float flap = std::sin(t * 8.5f + W.pos.x * 0.012f);
+            ang[1] = 0.42f + 0.48f * flap;
+            ang[2] = 0.42f - 0.48f * flap;
+            ang[3] = 0.18f * std::sin(t * 8.5f + 1.2f);
+            ang[4] = -0.18f * std::sin(t * 8.5f + 1.2f);
+            bob += std::sin(t * 5.f) * 1.2f;
+            torsoTurn = clampf(W.vel.x * 0.0018f, -0.16f, 0.16f);
+        }
+        if (!W.onGround && !eyeF) {
+            const bool rising = W.vel.y < -20.f;
+            ang[1] += rising ? 0.85f : 0.35f;
+            ang[2] += rising ? 1.05f : 0.55f;
+            ang[3] += rising ? 0.45f : -0.35f;
+            ang[4] += rising ? 0.25f : 0.55f;
+            bob += rising ? -1.2f : 0.5f;
+        }
+        if (W.atkT > 0.f) {
+            const float attackDuration = (W.morph == 1 && W.atkT > 0.2f) ? 0.3f : 0.2f;
+            const float phase = clampf(1.f - W.atkT / attackDuration, 0.f, 1.f);
+            const float windup = phase < 0.42f ? phase / 0.42f : (1.f - phase) / 0.58f;
+            const float strike = phase >= 0.42f ? 1.f : 0.f;
+            ang[0] = -0.12f * windup;
+            ang[1] += -0.45f * windup + 1.55f * strike;
+            ang[2] += -0.35f * windup + 1.25f * strike;
+            torsoTurn += -W.facing * 0.12f * windup + W.facing * 0.18f * strike;
+        }
+        if (W.dashT > 0.f) {
+            ang[1] = -0.35f; ang[2] = 0.95f;
+            ang[3] = -0.25f; ang[4] = 0.35f;
+            torsoTurn = W.facing * 0.24f;
+        }
+        if (W.morph == 1 && W.hasteT > 0.f) {
+            const float hastePulse = std::sin(t * 16.f);
+            ang[1] += -0.18f + 0.22f * hastePulse;
+            ang[2] += 0.22f - 0.22f * hastePulse;
+            torsoTurn += W.facing * 0.06f;
+        }
+        if (W.morph == 1 && W.atkT > 0.f) {
+            const float blade = std::sin(t * 42.f);
+            ang[1] = 1.15f + 0.85f * blade;
+            ang[2] = 1.15f - 0.85f * blade;
+            torsoTurn += W.facing * 0.08f * blade;
+        }
+        if (W.morph == 2 && W.rageT > 0.f) {
+            const float pulse = std::sin(t * 18.f);
+            ang[1] = 1.05f + pulse * 0.12f;
+            ang[2] = 1.05f - pulse * 0.12f;
+            ang[0] = -0.18f;
+            bob += std::sin(t * 9.f) * 0.8f;
+        }
+        if (W.morph == 2 && W.abilityPose == 2 && W.abilityPoseT > 0.f) {
+            const float phase = clampf(1.f - W.abilityPoseT / 0.48f, 0.f, 1.f);
+            if (phase < 0.42f) {
+                const float wind = phase / 0.42f;
+                ang[1] = -0.35f - 1.45f * wind;
+                ang[2] = -0.35f - 1.45f * wind;
+                ang[0] = -0.22f * wind;
+                bob -= 2.5f * wind;
+            } else {
+                const float impact = (phase - 0.42f) / 0.58f;
+                ang[1] = 1.75f * (1.f - impact) - 0.25f;
+                ang[2] = 1.75f * (1.f - impact) - 0.25f;
+                ang[0] = 0.3f * (1.f - impact);
+                bob += 2.f * (1.f - impact);
+            }
+        }
+        if (eyeF) {
+            ang[1] = 0.55f + 0.42f * std::sin(t * 14.f);
+            ang[2] = 0.55f - 0.42f * std::sin(t * 14.f);
+            if (W.spinT > 0.f) {
+                const float bladePulse = std::sin(t * 25.f);
+                ang[1] = 1.0f + 0.85f * bladePulse;
+                ang[2] = 1.0f - 0.85f * bladePulse;
+                torsoTurn = clampf(W.vel.x * 0.0012f, -0.12f, 0.12f);
+            }
+        }
+        bm::constrainSpritePose(sk, ang);
+        // Smooth joint changes across locomotion/attack states to avoid one-frame snaps.
+        // A form switch intentionally seeds the new rig immediately; the morph flash
+        // already communicates the transformation and we avoid blending unrelated rigs.
+        static int lastPoseMorph = -1;
+        static float lastPoseTime = -1.f;
+        static float poseAngles[5] = {0, 0, 0, 0, 0};
+        static float poseTorsoTurn = 0.f, poseBob = 0.f;
+        const bool poseReset = lastPoseTime < 0.f || t < lastPoseTime || lastPoseMorph != W.morph;
+        const float poseDt = poseReset ? 0.f : clampf(t - lastPoseTime, 0.f, 0.1f);
+        lastPoseTime = t;
+        if (poseReset) {
+            for (int i = 0; i < 5; ++i) poseAngles[i] = ang[i];
+            poseTorsoTurn = torsoTurn; poseBob = bob;
+            lastPoseMorph = W.morph;
+        } else {
+            const float blend = 1.f - std::exp(-poseDt * 18.f);
+            bm::blendSpritePose(poseAngles, ang, blend);
+            poseTorsoTurn = bm::blendPoseAngle(poseTorsoTurn, torsoTurn, blend);
+            poseBob = bm::blendPoseAngle(poseBob, bob, blend);
+        }
+        for (int i = 0; i < 5; ++i) ang[i] = poseAngles[i];
+        torsoTurn = poseTorsoTurn; bob = poseBob;
+        PRect PR[6]; V2 piv[6]; partRects(sk, MT.width, MT.height, PR, piv);
+        const float dir = W.facing >= 0.f ? 1.f : -1.f;
+        const float ax = tw * 0.5f, ay = th - 1.f - morphBaseR[W.morph];
+        const Vector2 center = P(W.pos, ox, oy);
+        Color morphTint = W.hurt > 0.f ? C(255, 150, 150) :
+            ((W.rageT > 0.f || W.hasteT > 0.f) ? C(255, 215, 225) : WHITE);
+        auto drawMorphPart = [&](int pi) {
+            const PRect& r = PR[pi];
+            if (!r.ok || r.w <= 0.f || r.h <= 0.f) return;
+            const float partAngle = pi == 5 ? 0.f : ang[pi];
+            V2 local((piv[pi].x - ax) * dir * sc, (piv[pi].y - ay) * sc);
+            V2 world = rot(local, torsoTurn);
+            // Two-pixel crop overlap keeps the original sprite connected while
+            // its cut-out limbs rotate; without it every joint opens a visible gap.
+            const int sx0 = std::max(0, (int)r.x - 2), sy0 = std::max(0, (int)r.y - 2);
+            const int sx1 = std::min((int)tw, (int)(r.x + r.w) + 2), sy1 = std::min((int)th, (int)(r.y + r.h) + 2);
+            const float rw = (float)(sx1 - sx0), rh = (float)(sy1 - sy0);
+            Rectangle source{(float)sx0, (float)sy0, dir > 0.f ? rw : -rw, rh};
+            float pivotX = piv[pi].x - sx0;
+            if (dir < 0.f) pivotX = rw - pivotX;
+            Rectangle dest{
+                std::floor(center.x + world.x + 0.5f),
+                std::floor(center.y + bob + world.y + 0.5f),
+                std::floor(rw * sc + 0.5f),
+                std::floor(rh * sc + 0.5f)
+            };
+            DrawTexturePro(MT, source, dest,
+                Vector2{pivotX * sc, (piv[pi].y - sy0) * sc},
+                (torsoTurn - partAngle * dir) * 57.2958f, morphTint);
+        };
+        // Back limbs first, then torso, head and front limbs for proper overlap.
+        drawMorphPart(1); drawMorphPart(3); drawMorphPart(5);
+        drawMorphPart(0); drawMorphPart(4); drawMorphPart(2);
+        if (W.morphFlash > 0.f)
+            DrawCircleGradient((int)center.x, (int)center.y,
+                30 + (int)(W.morphFlash * 40),
+                C(255, 255, 255, (int)(150 * W.morphFlash)), C(255, 60, 60, 0));
+        if (W.spinT > 0.f) {
+            for (int q = 0; q < 6; q++) {
+                float aa = W.spinAng + q * 1.0472f;
+                float r0 = W.R + 4.f, r1 = W.R + 26.f;
+                DrawLineEx(Vector2{center.x + std::cos(aa) * r0, center.y + std::sin(aa) * r0},
+                           Vector2{center.x + std::cos(aa) * r1, center.y + std::sin(aa) * r1},
+                           2.f, C(255, 235, 240, 220));
+                DrawLineEx(Vector2{center.x + std::cos(aa) * r1, center.y + std::sin(aa) * r1},
+                           Vector2{center.x + std::cos(aa + 0.35f) * (r1 - 5), center.y + std::sin(aa + 0.35f) * (r1 - 5)},
+                           2.f, C(255, 90, 110, 200));
+            }
+            DrawCircleLines((int)center.x, (int)center.y, W.R + 26.f, C(255, 90, 110, 120));
         }
         return;
     }
-    DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh}, tilt * 57.2958f, tint);
+
+    // The base-form body sprite was prepared above but never submitted to
+    // raylib, leaving only the procedural tentacle strokes visible. Draw the
+    // original authored sprite as the central body, preserving its pixel art.
+    DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh * 0.5f},
+                   tilt * 57.2957795f, tint);
 }
 
 // ------------------------------------------------------------ إضاءة وتأثيرات
@@ -681,6 +896,20 @@ int main() {
         }
     }
 #endif
+#ifdef BM_SHOTS
+    const char* capturePath = std::getenv("BM_CAPTURE");
+    const bool captureScript = std::getenv("BM_CAPTURE_SCRIPT") != nullptr;
+    int captureFrameLimit = capturePath ? 3 : 0;
+    int captureEvery = 0;
+    int captureElapsed = 0;
+    int captureIndex = 0;
+    if (capturePath) {
+        if (const char* n = std::getenv("BM_CAPTURE_FRAMES"))
+            captureFrameLimit = std::max(1, std::atoi(n));
+        if (const char* n = std::getenv("BM_CAPTURE_EVERY"))
+            captureEvery = std::max(0, std::atoi(n));
+    }
+#endif
     bm::Buttons prevBtn;
     bool paused = false, prevGear = false;
     float deadT = 0;
@@ -740,6 +969,20 @@ int main() {
         if (kx != 0 || ky != 0) { in.ax = kx; in.ay = ky; }
         now.morph |= IsKeyDown(KEY_T); now.atk |= kAtk; now.jump |= kJump; now.grab |= kGrab; now.eat |= kEat;
         now.ab[0] |= k1; now.ab[1] |= k2; now.ab[2] |= k3;
+#ifdef BM_SHOTS
+        // Deterministic gameplay input for visual QA; never active in normal builds.
+        if (captureScript) {
+            const int frame = captureElapsed;
+            const int phase = (frame / 45) % 8;
+            in.ax = (phase == 1 || phase == 2 || phase == 3 || phase == 5) ? 1.f :
+                    (phase == 6 ? -1.f : 0.f);
+            now.jump = (frame % 90) == 2;
+            now.atk = phase == 3 && (frame % 18) < 8;
+            now.grab = phase == 4 && (frame % 45) == 3;
+            now.eat = phase == 7 && (frame % 45) == 4;
+            now.ab[0] = phase == 5 && (frame % 45) == 5;
+        }
+#endif
         bm::applyButtons(in, now, prevBtn);
         bool down[8] = {now.jump, now.grab, now.eat, now.ab[0], now.ab[1], now.ab[2], now.atk, now.morph};
         bool anyPress = in.atk || in.jump || in.grab || in.eat || in.ab1 || in.ab2 || in.ab3;
@@ -797,6 +1040,34 @@ int main() {
         ClearBackground(BLACK);
         DrawTexturePro(rt.texture, Rectangle{0, 0, (float)VW, -(float)VH}, Rectangle{offx, offy, VW * sc, VH * sc}, Vector2{0, 0}, 0, WHITE);
         EndDrawing();
+#ifdef BM_SHOTS
+        if (capturePath) {
+            ++captureElapsed;
+            const bool finalFrame = captureElapsed >= captureFrameLimit;
+            const bool sampleFrame = captureEvery > 0 &&
+                (captureElapsed % captureEvery == 0 || finalFrame);
+            const bool singleFrame = captureEvery <= 0 && finalFrame;
+            if (sampleFrame || singleFrame) {
+                Image capture = LoadImageFromTexture(rt.texture);
+                ImageFlipVertical(&capture);
+                char sequencePath[1024];
+                const char* outputPath = capturePath;
+                if (captureEvery > 0) {
+                    const size_t pathLength = std::strlen(capturePath);
+                    const int stemLength = pathLength >= 4 &&
+                        std::strcmp(capturePath + pathLength - 4, ".png") == 0
+                        ? (int)pathLength - 4 : (int)pathLength;
+                    std::snprintf(sequencePath, sizeof(sequencePath), "%.*s-%03d.png",
+                                  stemLength, capturePath, ++captureIndex);
+                    outputPath = sequencePath;
+                }
+                if (!ExportImage(capture, outputPath))
+                    TraceLog(LOG_ERROR, "Failed to export visual QA capture: %s", outputPath);
+                UnloadImage(capture);
+            }
+            if (finalFrame) break;
+        }
+#endif
     }
     CloseWindow();
     return 0;
