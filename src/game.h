@@ -201,6 +201,8 @@ struct World {
     float takeMul() const { return M_TAKE[morph] * (spinT > 0 ? 0.3f : 1.f); }
     float baseR() const { return 11 + (level - 1) * 0.7f; }
     float formR() const { return morph ? M_R[morph] * (1.f + (level - 1) * 0.04f) : baseR(); }
+    // Low biomass health visibly contracts the creature; feeding restores its mass.
+    float vitalityScale() const { return 0.78f + 0.22f * clampf(maxHp > 0 ? hp / maxHp : 0.f, 0.f, 1.f); }
     void setMorph(int m) {
         if (m < 0 || m > 3 || (m > 0 && !(unlocked & (1 << (m - 1))))) return;
         if (held >= 0 && held < (int)bodies.size()) { bodies[held].st = B_THROWN; } held = -1; heldArm = -1; spinT = 0;
@@ -493,6 +495,8 @@ struct World {
         time += dt;
         if (state != 0) { stepWorld(dt, V2()); return; }
         stepPlayer(dt, in);
+        float wantedRadius = formR() * vitalityScale();
+        R += (wantedRadius - R) * clampf(7.5f * dt, 0.f, 1.f);
         stepWorld(dt, V2());
         stepRooms(dt);
         if (hp <= 0) { state = 1; emit(SFX_DEATH); endRun(false); showMsg("SPECIMEN LOST - tap to retry", 99); burst(pos, 30, 160, 0, 1.f); }
