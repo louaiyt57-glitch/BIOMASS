@@ -8,6 +8,7 @@
 #include "tentacle_motion.h"
 #include "sprite_pose_rig.h"
 #include "character_motion.h"
+#include "player_body_motion.h"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -536,19 +537,22 @@ static void drawPlayer(float ox, float oy, float t) {
     float sw = (float)gSpr[f].width * s, sh = (float)gSpr[f].height * s;
     Vector2 c = P(W.pos, ox, oy);
     Rectangle src = {0, 0, W.facing >= 0 ? (float)gSpr[f].width : -(float)gSpr[f].width, (float)gSpr[f].height};
-    // حركة: تنفس + انضغاط عند الهبوط + تمدد بالقفز + ميلان مع السرعة
-    float breathe = std::sin(t * 3.2f) * 0.03f + std::sin(W.stepPhase * 3.14f) * 0.025f * clampf(std::fabs(W.vel.x) / 60.f, 0, 1);
-    float sy = 1.f + breathe - W.landSquash * 0.22f + clampf(-W.vel.y / 700.f, 0.f, 0.15f);
-    float sx = 1.f - breathe * 0.6f + W.landSquash * 0.18f - clampf(-W.vel.y / 700.f, 0.f, 0.15f) * 0.5f;
-    if (W.dashT > 0) { sx *= 1.28f; sy *= 0.82f; }                                   // اندفاع: تمدد أفقي
-    if (W.atkT > 0) { float k = W.atkT / 0.2f; float ex = (k > 0.7f) ? -0.12f : 0.14f; sx *= 1.f + ex * std::fabs(W.atkDir.x); sy *= 1.f - ex * 0.6f * std::fabs(W.atkDir.x) + 0.1f * std::fabs(W.atkDir.y) * (k < 0.7f); }
-    float tilt = clampf(W.vel.x * 0.0016f, -0.22f, 0.22f) + clampf(W.vel.y * 0.0004f, -0.1f, 0.1f) * W.facing;
+    // The base creature keeps its exact authored sprite silhouette. A small
+    // smoothed pose controller adds breathing, gait bob, attack anticipation,
+    // dash stretch and impact recovery without splitting or redrawing pixels.
+    static PlayerBodyMotion baseBodyMotion;
+    const PlayerBodyPose basePose = baseBodyMotion.update(
+        t, W.vel, W.onGround, W.stepPhase, W.atkT, W.atkDir,
+        W.dashT, W.hurt, W.landSquash);
+    float sy = basePose.scaleY + clampf(-W.vel.y / 900.f, 0.f, 0.08f);
+    float sx = basePose.scaleX - clampf(-W.vel.y / 900.f, 0.f, 0.04f);
+    float tilt = basePose.tilt;
     float dw = std::floor(sw * sx + 0.5f), dh = std::floor(sh * sy + 0.5f);
     // Anchor the sprite by its feet: the body's bottom edge sits just above
     // the physics radius. The old top-left placement put the sprite off-center.
     Rectangle dst = {
         std::floor(c.x - dw * 0.5f + 0.5f),
-        std::floor(c.y + W.R + 1.f - dh + 0.5f),
+        std::floor(c.y + W.R + 1.f - dh + basePose.bob + 0.5f),
         dw, dh
     };
     Color tint = WHITE;
