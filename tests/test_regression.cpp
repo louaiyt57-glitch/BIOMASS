@@ -1142,6 +1142,59 @@ int main() {
               "tendril length stays proportional to reach (%.3f vs %.3f)", spanEnd / w.reach, span0 / reach0);
     }
 
+    // ===== الأرجل التلقائية تطول مع الطول الكلي (reach) =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+        w.nT = 4; w.facing = 1.f;
+        w.fill(0, 20, 120, 21, SOLID);
+        w.pos = V2(100.f, 300.f); w.vel = V2();
+        for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
+        w.eaten = 34; while (w.level < 10 && w.eaten >= need[w.level - 1]) w.setLevel(w.level + 1);
+        w.reach = World::reachFor(w.eaten);
+        const float oldCap = (w.R + 3.5f) * 2.4f;               // الحد القديم المستقل عن reach
+        Input in; in.ax = 1.f; float maxPin = 0;
+        for (int i = 0; i < 400; i++) {
+            w.update(1 / 60.f, in);
+            if (i < 40) continue;
+            for (int k = 0; k < w.nT; k++) if (w.t[k].pinned) maxPin = std::max(maxPin, len(w.t[k].pin - w.pos));
+        }
+        CHECK(World::legSpan(w.R, w.reach) > oldCap + 20.f, "leg span follows reach (%.1f vs old cap %.1f)", World::legSpan(w.R, w.reach), oldCap);
+        CHECK(maxPin > oldCap + 10.f, "legs really plant farther than the old cap while walking (%.1f > %.1f)", maxPin, oldCap + 10.f);
+        CHECK(maxPin <= World::legSpan(w.R, w.reach) * 1.1f, "legs stay within the span limit (%.1f)", maxPin);
+        CHECK(World::legSpan(11.f, 64.f) <= 64.f * 0.95f && World::legSpan(30.f, 40.f) <= 40.f * 0.95f, "leg span never exceeds 95%% of reach");
+    }
+
+    // ===== المجسات الحرة تحت السقف تتدلى ولا تنضغط عليه =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+        w.nT = 4; w.facing = 1.f;
+        w.fill(0, 10, 120, 10, SOLID);                          // السقف: وجهه السفلي y=176
+        w.pos = V2(120.f, 176.f + 12.f); w.vel = V2();
+        for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        Input in; in.ax = 1.f; in.ay = -1.f;
+        int folded = 0; float worstDeg = 0, minSag = 1e9f;
+        for (int i = 0; i < 330; i++) {
+            w.update(1 / 60.f, in);
+            if (i < 30) continue;
+            const Tentacle& a = w.t[0];
+            float worst = 0;
+            for (int j = 1; j < Tentacle::N; j++) {
+                V2 u = norm(a.p[j] - a.p[j - 1]), v = norm(a.p[j + 1] - a.p[j]);
+                worst = std::max(worst, std::acos(std::max(-1.f, std::min(1.f, dot(u, v)))));
+            }
+            worstDeg = std::max(worstDeg, worst * 57.2958f);
+            if (worst > 1.57f) folded++;
+            minSag = std::min(minSag, a.p[Tentacle::N].y - w.pos.y);
+        }
+        CHECK(folded == 0, "free tendril under a ceiling never folds past 90deg (%d frames, worst %.0f deg)", folded, worstDeg);
+        CHECK(minSag > 10.f, "free tendril hangs away from the ceiling instead of bunching (tip %.1fpx below body)", minSag);
+    }
+
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
     return fails ? 1 : 0;
 }

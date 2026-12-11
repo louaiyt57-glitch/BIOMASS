@@ -111,6 +111,9 @@ Verified follow-up work (Dec 11, 2026; all three headless test suites pass and L
 - `28e4dd0` climb stall fix: `autoLegShouldRelease()` now also releases wall/ceiling footholds left behind the vertical climb direction (`ay`), floor anchors exempt. Regression tests drive the real `World::update` for wall-only, ceiling-only, floor-only, support removal, wall jump, ledge crossing and floor->wall->ceiling transitions.
 - `5b71e5a` grip glide: `setPin()` records `tipFrom`/`grip`; the tip eases to the pin over `Tentacle::GRIP_TIME` (0.14s) instead of teleporting (was 93px/frame, 2.12x link stretch; now 16.5px, 1.27x). Hand-pinned chains keep `grip = 1`.
 - `31a2f68` rest length: free tendrils size their segments to the root->target distance (12% slack), removing 140-179deg folds in idle tendrils (now <=75deg).
+- Leg span follows reach: `World::legSpan(R, reach)` = max((R+3.5)*2.4, 0.80*reach) capped at 0.95*reach, used by the surface probe rays and the leg release distance. At full reach (110) legs plant up to ~75px from the body while walking (old cap ~50px).
+- Free tendrils blocked early by a wall or ceiling mirror their rest target away from the surface so they drape instead of bunching (floors keep the plain clamp). Free tendril under a ceiling: 125-226 folded frames -> 0.
+- Known remaining: the short pinned legs near the body can still show small zigzags (e.g. under a ceiling); the kink metric is unreliable for links under ~2px, so judge those by images.
 - Measured by headless simulation only. No in-game capture, runtime visual review or Android device test has been done for any of this.
 
 Latest known CI before the most recent support-classifier cleanup:

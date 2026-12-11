@@ -618,7 +618,7 @@ struct World {
                 for (int tr = 0; tr < 5; tr++) {
                     V2 dir = surfaceProbeDirection(mv, i, nT, tr);
                     V2 hit;
-                    if (raycast(pos, dir, std::min(reach * 0.95f, (R + 3.5f) * 2.4f), hit) && len(hit - pos) > R + 3) {
+                    if (raycast(pos, dir, legSpan(R, reach), hit) && len(hit - pos) > R + 3) {
                         bool crowd = false;
                         for (int k = 0; k < nT; k++) if (k != i && t[k].pinned && len(t[k].pin - hit) < 7) crowd = true;
                         if (!crowd) { setPin(tt, hit, pos); break; }
@@ -834,6 +834,14 @@ struct World {
     // otherwise its spring holds the body at the original anchor height and the
     // climb stalls. Floor anchors are exempt: pressing "up" on the ground must
     // not throw away the floor support.
+    // How far an automatic leg may plant from the body. It used to be capped at
+    // (R+3.5)*2.4 (~35px) whatever the reach, so legs stayed stubs even after the
+    // organism grew. It now follows reach (80%, never beyond 95%), so legs lengthen
+    // with every meal exactly like the free tendrils.
+    static float legSpan(float radius, float maxReach) {
+        float span = std::max((radius + 3.5f) * 2.4f, maxReach * 0.80f);
+        return std::min(span, maxReach * 0.95f);
+    }
     bool autoLegShouldRelease(const Tentacle& tt, V2 body, float ax, float radius,
                               float maxReach, float pinLock, float ay = 0.f) const {
         V2 d = tt.pin - body;
@@ -841,7 +849,7 @@ struct World {
             dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -radius * 0.35f;
         bool behindV = std::fabs(ay) > 0.35f && !isFloorAnchor(tt) &&
             dot(d, V2(0, ay > 0 ? 1.f : -1.f)) < -radius * 0.35f;
-        float maxL = std::min(maxReach * 0.97f, (radius + 3.5f) * 2.6f);
+        float maxL = std::min(maxReach * 0.97f, legSpan(radius, maxReach) * 1.08f);
         return len(d) > maxL || behind || behindV || pinLock > 0 || !pinStillAttached(tt);
     }
     // Recover the actual cardinal tile face at a ray hit. A probe ray may
@@ -929,7 +937,24 @@ struct World {
             V2 tgt = tt.target;
             if (!arm && !tt.pinned) {
                 V2 dT = tt.target - rootNow; float lT = len(dT); V2 hitT;
-                if (lT > 4.f && raycast(rootNow, dT, lT, hitT)) tgt = hitT - norm(dT) * 3.f;
+                if (lT > 4.f && raycast(rootNow, dT, lT, hitT)) {
+                    tgt = hitT - norm(dT) * 3.f;
+                    // Blocked early by a wall or ceiling: let the tendril drape away
+                    // from the surface (mirror the target) instead of bunching up
+                    // against it. Floors keep the plain clamp so idle legs do not lift.
+                    float hd = len(hitT - rootNow);
+                    if (hd < lT * 0.5f) {
+                        V2 nrm = surfaceNormalAt(hitT, rootNow);
+                        if (nrm.y > -0.5f) {
+                            V2 refl = dT - nrm * (2.f * dot(dT, nrm)), hit2;
+                            float lR = len(refl);
+                            if (lR > 4.f) {
+                                if (!raycast(rootNow, refl, lR, hit2)) tgt = rootNow + refl;
+                                else if (len(hit2 - rootNow) > hd) tgt = hit2 - norm(refl) * 3.f;
+                            }
+                        }
+                    }
+                }
             }
             if (arm) want = clampf(len(bodies[held].pos - rootPos()) / Tentacle::N * 1.05f, full * 0.3f, full);
             if (tt.pinned) want = clampf(len(tt.pin - rootPos()) / Tentacle::N * 1.04f, full * 0.3f, full);
