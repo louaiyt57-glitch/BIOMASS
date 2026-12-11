@@ -490,7 +490,7 @@ struct World {
     void setLevel(int lv) {
         level = lv;
         emit(SFX_LEVELUP);
-        reach = 64 + (lv - 1) * 5; maxHp += 25; hp = maxHp; R = formR();
+        reach = reachFor(eaten); maxHp += 25; hp = maxHp; R = formR();
         levelFlash = 1.5f;
         int want = lv >= 10 ? 6 : (lv >= 5 ? 5 : 4);
         for (; nT < want; nT++) { t[nT].pinned = false; t[nT].cd = 0; for (int j = 0; j <= Tentacle::N; j++) t[nT].p[j] = t[nT].q[j] = pos; }
@@ -508,6 +508,13 @@ struct World {
     bool has(int ab) const { return morph > 0 || level >= ab + 1; }   // 1:dash 2:shock 3:rage
 
     float power() const { return (330.f + level * 22.f) * (rageT > 0 ? 1.6f : 1.f) * M_POWER[morph]; }
+    // Tendril reach grows with every point of food eaten and stops at REACH_MAX.
+    // 64 + 1.35 * 34 points (the last level threshold) reaches the cap exactly.
+    static constexpr float REACH_BASE = 64.f, REACH_MAX = 110.f, REACH_PER_FOOD = 1.35f;
+    static float reachFor(int foodEaten) {
+        float r = REACH_BASE + REACH_PER_FOOD * (float)(foodEaten < 0 ? 0 : foodEaten);
+        return r > REACH_MAX ? REACH_MAX : r;
+    }
     float speedMul() const { return (1.f + 0.06f * (level - 1)) * (rageT > 0 ? 1.3f : 1.f) * M_SPEED[morph] * (hasteT > 0 ? 1.4f : 1.f); }
 
     // ---------- التحديث ----------
@@ -720,10 +727,13 @@ struct World {
                 else {
                     b.alive = false; burst(b.pos, 18, 110, 0, 0.9f); emit(SFX_EAT);
                     held = -1; heldArm = -1; eaten += w; hp = std::min(maxHp, hp + 28.f * w); throwLock = 0.2f;
+                    const float reachBefore = reach;
+                    reach = reachFor(eaten);
                     static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
                     int lv0 = level;
                     while (level < 10 && eaten >= need[level - 1]) setLevel(level + 1);
-                    if (level == lv0) showMsg("Devoured! +HP", 1.2f);
+                    if (reachBefore < REACH_MAX && reach >= REACH_MAX) showMsg("Tentacles at full length!", 2.5f);
+                    else if (level == lv0) showMsg(reach > reachBefore ? "Devoured! +HP, tentacles grow" : "Devoured! +HP", 1.2f);
                 }
             }
         }

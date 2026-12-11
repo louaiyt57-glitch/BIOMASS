@@ -1085,6 +1085,63 @@ int main() {
             CHECK(folded[k] == 0, "idle tendril %d on the floor never folds past 90deg (%d frames, worst %.0f deg)", k, folded[k], worstDeg[k]);
     }
 
+    // ===== المجسات تطول مع كل أكلة وتتوقف عند حد أقصى =====
+    {
+        auto flatWorld = [](World& w) {
+            w.init();
+            std::memset(w.tiles, 0, sizeof(w.tiles));
+            w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+            w.nT = 4; w.facing = 1.f;
+            w.fill(0, 20, 120, 21, SOLID);                  // الأرض y=320
+            w.pos = V2(200.f, 308.f); w.vel = V2();
+            for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        };
+        // أقصى امتداد فعلي للمجس 0 عند التصويب بعيدًا في فضاء مفتوح
+        auto armSpan = [](World& w) {
+            Input in; in.aimOn = true; in.aimIdx = 0; in.aimX = w.pos.x; in.aimY = w.pos.y - 400.f;
+            for (int i = 0; i < 90; i++) w.update(1 / 60.f, in);
+            return len(w.t[0].p[Tentacle::N] - w.t[0].p[0]);
+        };
+        World w; flatWorld(w);
+        const float reach0 = w.reach;
+        CHECK(std::fabs(reach0 - World::REACH_BASE) < 0.01f, "fresh organism starts at base reach (%.1f)", reach0);
+        World fresh; flatWorld(fresh);
+        float span0 = armSpan(fresh);
+
+        int meals = 0, grewEach = 0, mealsBelowCap = 0, grewAfterCap = 0, mealsAfterCap = 0;
+        float prev = w.reach, maxReach = w.reach;
+        Input idle;
+        for (int k = 0; k < 45; k++) {
+            // الجسم يُبقى قرب الأرض وتُعاد الصحة ليتسع الاختبار لعدد كبير من الوجبات
+            w.hp = w.maxHp; w.pos = V2(200.f, 308.f); w.vel = V2();
+            for (auto& tt : w.t) tt.pinned = false;
+            w.spawn(HUMAN, w.pos.x + 14.f, 320.f); w.throwLock = 0;   // topY = سطح الأرض
+            Input g; g.grab = true; w.update(1 / 60.f, g);
+            run(w, 0.25f, idle);
+            if (w.held < 0) continue;
+            int before = w.eaten; float reachBefore = w.reach;
+            Input e; e.eat = true; w.update(1 / 60.f, e);
+            if (w.eaten == before) continue;
+            meals++;
+            maxReach = std::max(maxReach, w.reach);
+            if (reachBefore < World::REACH_MAX - 0.01f) { mealsBelowCap++; if (w.reach > reachBefore + 0.5f || w.reach >= World::REACH_MAX - 0.01f) grewEach++; }
+            else { mealsAfterCap++; if (w.reach > reachBefore + 0.001f) grewAfterCap++; }
+            prev = w.reach;
+        }
+        CHECK(meals >= 40, "ate at least 40 humans through the real grab/eat path (%d)", meals);
+        CHECK(mealsBelowCap > 20 && grewEach == mealsBelowCap, "reach grows with every meal below the cap (%d/%d)", grewEach, mealsBelowCap);
+        CHECK(maxReach <= World::REACH_MAX + 0.001f, "reach never exceeds the cap (%.2f)", maxReach);
+        CHECK(std::fabs(w.reach - World::REACH_MAX) < 0.01f, "reach ends at the cap after many meals (%.2f)", w.reach);
+        CHECK(mealsAfterCap > 0 && grewAfterCap == 0, "eating past the cap does not lengthen tendrils (%d/%d grew)", grewAfterCap, mealsAfterCap);
+        CHECK(World::reachFor(0) < World::reachFor(1) && World::reachFor(33) < World::reachFor(34) - 0.5f + 1.f, "reachFor increases with food");
+        CHECK(World::reachFor(100000) == World::REACH_MAX && World::reachFor(-5) == World::REACH_BASE, "reachFor clamps both ends");
+        float spanEnd = armSpan(w);
+        CHECK(spanEnd > span0 + 25.f, "actual tendril length grew (%.1f -> %.1f px)", span0, spanEnd);
+        CHECK(spanEnd <= World::REACH_MAX * 1.10f, "actual tendril length respects the cap (%.1f px)", spanEnd);
+        CHECK(std::fabs(spanEnd / w.reach - span0 / reach0) < 0.05f,
+              "tendril length stays proportional to reach (%.3f vs %.3f)", spanEnd / w.reach, span0 / reach0);
+    }
+
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
     return fails ? 1 : 0;
 }

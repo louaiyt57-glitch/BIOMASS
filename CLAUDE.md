@@ -67,6 +67,7 @@ The repository is a working technical foundation, not yet a finished commercial 
 ### Feeding and evolution
 - Eating ordinary edible enemies increases biomass/food progress and restores health.
 - Current level thresholds are `2, 4, 7, 10, 14, 18, 23, 28, 34` consumed-value points for levels 2–10. Level 2 unlocks dash, level 3 shockwave, level 4 rage; levels 5 and 10 grow the appendage count/evolution stage.
+- Tendril reach grows with every food point eaten: `World::reachFor(eaten)` = 64 + 1.35 per point, capped at `REACH_MAX` = 110 (reached at 34 points). It is recomputed on every meal and on level-up; tendril segment length follows `reach`. Eating past the cap does not lengthen tendrils.
 - Killing a boss does **not** unlock its form. The player must approach the dead boss/remnant and press EAT. Only then is the form bit persisted and the form becomes selectable.
 - Current boss-to-form unlock mapping in `bossFormBit()`: ELITE -> bit 1, MUTANT -> bit 2, CONTAIN -> bit 4. Current form labels/abilities in `setMorph()`: base MONSTER, EXPERIMENT/SLIM, MUTANT/MUSCLE, EYE/flying. Preserve the actual mapping unless intentionally reconciled with tests and save compatibility.
 - Current save format is version 2 and persists unlocked forms. Preserve v1 migration and v2 data compatibility. Do not reset player progress casually.
