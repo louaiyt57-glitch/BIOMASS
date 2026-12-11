@@ -589,7 +589,7 @@ struct World {
                 continue;
             }
             // ===== رجل تلقائية =====
-            if (tt.pinned && autoLegShouldRelease(tt, pos, ax, R, reach, noPin)) {
+            if (tt.pinned && autoLegShouldRelease(tt, pos, ax, R, reach, noPin, ay)) {
                 tt.pinned = false;
                 tt.cd = 0.08f + 0.025f * i;
             }
@@ -808,13 +808,20 @@ struct World {
     // boundary can floor() into the neighboring air tile (notably on ceilings).
     bool pinStillAttached(const Tentacle& tt) const { return solidPx(tt.pin - tt.pinNormal * 2.0f); }
     bool isFloorAnchor(const Tentacle& tt) const { return tt.pinNormal.y < -0.5f; }
+    // `ay` is the vertical stick intent. A wall/ceiling foothold left behind
+    // the body along the climbing direction must let go and re-plant ahead;
+    // otherwise its spring holds the body at the original anchor height and the
+    // climb stalls. Floor anchors are exempt: pressing "up" on the ground must
+    // not throw away the floor support.
     bool autoLegShouldRelease(const Tentacle& tt, V2 body, float ax, float radius,
-                              float maxReach, float pinLock) const {
+                              float maxReach, float pinLock, float ay = 0.f) const {
         V2 d = tt.pin - body;
         bool behind = std::fabs(ax) > 0.25f &&
             dot(d, V2(ax > 0 ? 1.f : -1.f, 0)) < -radius * 0.35f;
+        bool behindV = std::fabs(ay) > 0.35f && !isFloorAnchor(tt) &&
+            dot(d, V2(0, ay > 0 ? 1.f : -1.f)) < -radius * 0.35f;
         float maxL = std::min(maxReach * 0.97f, (radius + 3.5f) * 2.6f);
-        return len(d) > maxL || behind || pinLock > 0 || !pinStillAttached(tt);
+        return len(d) > maxL || behind || behindV || pinLock > 0 || !pinStillAttached(tt);
     }
     // Recover the actual cardinal tile face at a ray hit. A probe ray may
     // approach a wall diagonally; using its direction as the surface normal

@@ -871,6 +871,142 @@ int main() {
         CHECK(std::strcmp(txt, "BEST Lv.1") == 0, "hud best from save=%s", txt);
     }
 
+    // ===== تسلق فعلي عبر World::update (وليس دوال مساعدة فقط) =====
+    {
+        auto blank = [](World& w, V2 p) {
+            w.init();
+            std::memset(w.tiles, 0, sizeof(w.tiles));
+            w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+            w.nT = 4; w.pos = p; w.vel = V2(); w.facing = 1.f; w.onGround = false;
+            for (auto& tt : w.t) {
+                tt.pinned = false;
+                for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = p;
+                tt.rootPrev = w.rootPos();
+            }
+        };
+        struct Sup { int floorN = 0, wallN = 0, ceilN = 0; };
+        auto support = [](const World& w) {
+            Sup s;
+            for (int i = 0; i < w.nT; i++) if (w.t[i].pinned) {
+                V2 n = w.t[i].pinNormal;
+                if (n.y < -0.5f) s.floorN++; else if (n.y > 0.5f) s.ceilN++; else s.wallN++;
+            }
+            return s;
+        };
+        auto frames = [](World& w, float sec, const Input& in, auto&& each) {
+            for (int i = 0; i < (int)(sec * 60); i++) { w.update(1 / 60.f, in); each(i); }
+        };
+
+        // --- جدار فقط: يجب أن يستمر الصعود دون توقف ودون احتساب دعم أرضي ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(12, 0, 13, 60, SOLID);                 // وجه الجدار الأيسر x=192
+            w.pos = V2(192.f - 12.f, 600.f);
+            Input in; in.ax = 1.f; in.ay = -1.f;
+            int floorFrames = 0, noSupport = 0; float yMid = 0, yEnd = 0;
+            frames(w, 3.f, in, [&](int i) {
+                Sup s = support(w);
+                if (s.floorN > 0) floorFrames++;
+                if (w.pinsCount == 0) noSupport++;
+                if (i == 119) yMid = w.pos.y;
+                yEnd = w.pos.y;
+            });
+            CHECK(floorFrames == 0, "wall-only climb never counts a floor anchor (%d frames)", floorFrames);
+            CHECK(noSupport <= 6, "wall-only climb keeps support (%d unsupported frames)", noSupport);
+            CHECK(600.f - yEnd >= 100.f, "wall-only climb rises >=100px in 3s (rose %.1f)", 600.f - yEnd);
+            CHECK(yMid - yEnd >= 30.f, "wall climb has no stall: >=30px in the last second (%.1f)", yMid - yEnd);
+        }
+
+        // --- سقف فقط: عبور أفقي تحت السقف دون سقوط ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(0, 10, 60, 11, SOLID);                 // السقف: وجهه السفلي y=192
+            w.pos = V2(200.f, 192.f + 12.f);
+            Input in; in.ax = 1.f; in.ay = -1.f;
+            int floorFrames = 0, noSupport = 0; float maxDrop = 0;
+            frames(w, 2.5f, in, [&](int) {
+                if (support(w).floorN > 0) floorFrames++;
+                if (w.pinsCount == 0) noSupport++;
+                maxDrop = std::max(maxDrop, w.pos.y - (192.f + 12.f));
+            });
+            CHECK(floorFrames == 0, "ceiling-only traverse never counts a floor anchor (%d)", floorFrames);
+            CHECK(w.pos.x - 200.f >= 150.f, "ceiling traverse advances >=150px (%.1f)", w.pos.x - 200.f);
+            CHECK(maxDrop < 14.f, "ceiling traverse does not sag away from the ceiling (%.1f)", maxDrop);
+            CHECK(noSupport <= 8, "ceiling traverse stays supported (%d unsupported frames)", noSupport);
+        }
+
+        // --- أرض فقط ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(0, 20, 60, 21, SOLID);
+            w.pos = V2(200.f, 320.f - 12.f);
+            Input in; in.ax = 1.f;
+            frames(w, 2.f, in, [&](int) {});
+            CHECK(w.pos.x - 200.f >= 150.f, "floor walk advances >=150px (%.1f)", w.pos.x - 200.f);
+            CHECK(w.onGround || support(w).floorN > 0, "floor walk ends supported by floor");
+            CHECK(support(w).wallN == 0 && support(w).ceilN == 0, "floor walk has only floor anchors");
+        }
+
+        // --- إزالة الدعم أثناء التسلق: تُحرَّر كل الأرجل ويسقط الجسم ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(12, 0, 13, 60, SOLID);
+            w.pos = V2(192.f - 12.f, 600.f);
+            Input in; in.ax = 1.f; in.ay = -1.f;
+            frames(w, 1.f, in, [&](int) {});
+            CHECK(w.pinsCount > 0, "wall legs attached before support removal");
+            float y0 = w.pos.y;
+            w.fill(12, 0, 13, 60, AIR);
+            frames(w, 0.15f, in, [&](int) {});
+            CHECK(w.pinsCount == 0, "all legs release once the wall vanishes (%d left)", w.pinsCount);
+            frames(w, 0.5f, in, [&](int) {});
+            CHECK(w.vel.y > 0.f && w.pos.y - y0 > 10.f, "body falls after support removal (dy=%.1f vy=%.1f)", w.pos.y - y0, w.vel.y);
+        }
+
+        // --- قفزة من الجدار تحرّر الأرجل فورًا ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(12, 0, 13, 60, SOLID);
+            w.pos = V2(192.f - 12.f, 600.f);
+            Input in; in.ax = 1.f; in.ay = -1.f;
+            frames(w, 1.f, in, [&](int) {});
+            Input j = in; j.jump = true;
+            w.update(1 / 60.f, j);
+            int stillPinned = 0;
+            for (int i = 0; i < w.nT; i++) if (w.t[i].pinned) stillPinned++;
+            CHECK(stillPinned == 0, "jump from a wall releases every leg (%d)", stillPinned);
+            CHECK(w.vel.y < -100.f, "jump from a wall launches upward (vy=%.1f)", w.vel.y);
+        }
+
+        // --- حافة: تسلق الجدار ثم الصعود فوق الكتلة ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(12, 20, 60, 40, SOLID);                // سطح الكتلة y=320، وجهها الأيسر x=192 (عريضة كي لا يسقط عن طرفها)
+            w.pos = V2(192.f - 12.f, 420.f);
+            Input in; in.ax = 1.f; in.ay = -1.f;
+            frames(w, 6.f, in, [&](int) {});
+            CHECK(w.pos.y < 320.f, "wall climb crosses the ledge top (y=%.1f)", w.pos.y);
+            CHECK(w.pos.x > 192.f, "body ends over the block, not stuck on its face (x=%.1f)", w.pos.x);
+        }
+
+        // --- زاوية: أرض -> جدار -> سقف، ثم الرجوع ---
+        {
+            World w; blank(w, V2(0, 0));
+            w.fill(0, 30, 30, 31, SOLID);                 // الأرض y=480
+            w.fill(0, 20, 30, 20, SOLID);                 // السقف (صف واحد): وجهه السفلي y=336
+            w.fill(20, 20, 21, 31, SOLID);                // الجدار الأيمن: وجهه x=320
+            w.pos = V2(280.f, 480.f - 12.f);
+            Input up; up.ax = 1.f; up.ay = -1.f;
+            frames(w, 5.f, up, [&](int) {});
+            CHECK(w.pos.y < 400.f, "floor->wall transition climbs the wall (y=%.1f)", w.pos.y);
+            Input left; left.ax = -1.f; left.ay = -1.f;
+            float x0 = w.pos.x, ymin = w.pos.y;
+            frames(w, 3.f, left, [&](int) { ymin = std::min(ymin, w.pos.y); });
+            CHECK(ymin < 336.f + 26.f, "wall->ceiling transition reaches the ceiling (ymin=%.1f)", ymin);
+            CHECK(x0 - w.pos.x >= 40.f, "body then travels along the ceiling (%.1f)", x0 - w.pos.x);
+        }
+    }
+
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
     return fails ? 1 : 0;
 }
