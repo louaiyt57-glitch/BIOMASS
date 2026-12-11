@@ -1038,6 +1038,24 @@ int main() {
         CHECK(maxPop < 30.f, "grip approach does not teleport joints (max %.1fpx/frame)", maxPop);
         CHECK(maxStretch < 1.5f, "links do not over-stretch while gripping (max %.2fx)", maxStretch);
         CHECK(Tentacle().grip == 1.f, "manually pinned chains default to fully seated");
+
+        // ---- بعد التحرير: المجس الخامل يقصر إلى هدفه ولا ينطوي على نفسه ----
+        float maxKink = 0, minChord = 9.f;
+        for (int i = 0; i < 180; i++) {
+            w.update(1 / 60.f, Input());
+            for (int j = 1; j < Tentacle::N; j++) {
+                V2 a = norm(arm.p[j] - arm.p[j - 1]), b = norm(arm.p[j + 1] - arm.p[j]);
+                maxKink = std::max(maxKink, std::acos(std::max(-1.f, std::min(1.f, dot(a, b)))));
+            }
+            if (i > 20) {
+                float arc = 0; for (int j = 0; j < Tentacle::N; j++) arc += len(arm.p[j + 1] - arm.p[j]);
+                minChord = std::min(minChord, len(arm.p[Tentacle::N] - arm.p[0]) / std::max(arc, 1.f));
+            }
+        }
+        CHECK(!arm.pinned, "tendril is free after the aim input stops");
+        CHECK(maxKink < 1.75f, "released idle tendril never folds sharply (max kink %.0f deg)", maxKink * 57.2958f);
+        CHECK(minChord > 0.6f, "released idle tendril stays gently curved, not bunched (min chord/arc %.2f)", minChord);
+        CHECK(len(arm.p[Tentacle::N] - arm.target) < 25.f, "idle tip settles near its target (%.1fpx)", len(arm.p[Tentacle::N] - arm.target));
     }
 
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");

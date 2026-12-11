@@ -915,6 +915,10 @@ struct World {
             float want = full;
             if (arm) want = clampf(len(bodies[held].pos - rootPos()) / Tentacle::N * 1.05f, full * 0.3f, full);
             if (tt.pinned) want = clampf(len(tt.pin - rootPos()) / Tentacle::N * 1.04f, full * 0.3f, full);
+            // A free tendril resting nearer than its full length must shorten to
+            // its target distance (with a little slack for a curve). Keeping the
+            // full length leaves ~25px of slack that buckles into 140-179deg folds.
+            else if (!arm) want = clampf(len(tt.target - rootNow) / Tentacle::N * 1.12f, full * 0.35f, full);
             if (tt.seg <= 0) tt.seg = full;
             tt.seg += (want - tt.seg) * clampf(14.f * dt, 0.f, 1.f);
             if (tt.pinned && tt.grip < 1.f) tt.grip = std::min(1.f, tt.grip + dt / Tentacle::GRIP_TIME);
