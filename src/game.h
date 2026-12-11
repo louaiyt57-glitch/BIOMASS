@@ -913,12 +913,20 @@ struct World {
             float full = reach / Tentacle::N * 1.12f;
             bool arm = isHeldArm(i), leg = isAutoLeg(i);
             float want = full;
+            // Effective free target: a rest target inside a wall/floor cannot be
+            // reached, so stop it at the first solid pixel. Otherwise the chain is
+            // sized for the unreachable distance and piles up on the surface.
+            V2 tgt = tt.target;
+            if (!arm && !tt.pinned) {
+                V2 dT = tt.target - rootNow; float lT = len(dT); V2 hitT;
+                if (lT > 4.f && raycast(rootNow, dT, lT, hitT)) tgt = hitT - norm(dT) * 3.f;
+            }
             if (arm) want = clampf(len(bodies[held].pos - rootPos()) / Tentacle::N * 1.05f, full * 0.3f, full);
             if (tt.pinned) want = clampf(len(tt.pin - rootPos()) / Tentacle::N * 1.04f, full * 0.3f, full);
             // A free tendril resting nearer than its full length must shorten to
             // its target distance (with a little slack for a curve). Keeping the
             // full length leaves ~25px of slack that buckles into 140-179deg folds.
-            else if (!arm) want = clampf(len(tt.target - rootNow) / Tentacle::N * 1.12f, full * 0.35f, full);
+            else if (!arm) want = clampf(len(tgt - rootNow) / Tentacle::N * 1.12f, full * 0.20f, full);
             if (tt.seg <= 0) tt.seg = full;
             tt.seg += (want - tt.seg) * clampf(14.f * dt, 0.f, 1.f);
             if (tt.pinned && tt.grip < 1.f) tt.grip = std::min(1.f, tt.grip + dt / Tentacle::GRIP_TIME);
@@ -937,7 +945,7 @@ struct World {
                 float wave = std::sin(tt.phase - j * 0.52f + i * 0.73f);
                 V2 undulation = side * (wave * 82.f * along * dt * dt);
                 tt.p[j] = cur + vv + V2(0, ((leg || tt.pinned) ? 260.f : -60.f) * dt * dt) + undulation;
-                if (j == Tentacle::N && !tt.pinned && !arm) tt.p[j] += (tt.target - tt.p[j]) * clampf((i == manualIdx ? 16.f : (aimOn && !leg ? 11.f : 7.f)) * dt, 0, 1);
+                if (j == Tentacle::N && !tt.pinned && !arm) tt.p[j] += (tgt - tt.p[j]) * clampf((i == manualIdx ? 16.f : (aimOn && !leg ? 11.f : 7.f)) * dt, 0, 1);
             }
             for (int it = 0; it < 8; it++) {
                 tt.p[0] = rootNow;

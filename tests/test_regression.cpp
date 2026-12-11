@@ -1058,6 +1058,33 @@ int main() {
         CHECK(len(arm.p[Tentacle::N] - arm.target) < 25.f, "idle tip settles near its target (%.1fpx)", len(arm.p[Tentacle::N] - arm.target));
     }
 
+    // ===== المجسات الخاملة على الأرض: لا تنطوي على نفسها (هدف الراحة داخل الأرض) =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+        w.nT = 4; w.facing = 1.f;
+        w.fill(0, 20, 60, 21, SOLID);                       // الأرض y=320
+        w.pos = V2(200.f, 308.f); w.vel = V2();
+        for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        int folded[4] = {0, 0, 0, 0}; float worstDeg[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 600; i++) {
+            w.update(1 / 60.f, Input());
+            if (i < 60) continue;
+            for (int k = 0; k < w.nT; k++) {
+                float worst = 0;
+                for (int j = 1; j < Tentacle::N; j++) {
+                    V2 a = norm(w.t[k].p[j] - w.t[k].p[j - 1]), b = norm(w.t[k].p[j + 1] - w.t[k].p[j]);
+                    worst = std::max(worst, std::acos(std::max(-1.f, std::min(1.f, dot(a, b)))));
+                }
+                worstDeg[k] = std::max(worstDeg[k], worst * 57.2958f);
+                if (worst > 1.57f) folded[k]++;
+            }
+        }
+        for (int k = 0; k < 4; k++)
+            CHECK(folded[k] == 0, "idle tendril %d on the floor never folds past 90deg (%d frames, worst %.0f deg)", k, folded[k], worstDeg[k]);
+    }
+
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
     return fails ? 1 : 0;
 }
