@@ -163,6 +163,17 @@ struct Tentacle {
     // Tunable articulated-chain parameters; each tentacle keeps its own response.
     float damping = 0.97f, stretchLimit = 1.25f, bendSmoothing = 0.40f;
     float phase = 0.f; // independent undulation phase for this appendage
+    // Grip approach: when an anchor is planted the tip glides from where it was
+    // to the pin over GRIP_TIME instead of teleporting there in one frame.
+    // grip == 1 means fully seated (also the default for manually pinned chains).
+    V2 tipFrom;
+    float grip = 1.f;
+    static constexpr float GRIP_TIME = 0.14f;
+    V2 gripTip() const {
+        float u = grip < 0.f ? 0.f : (grip > 1.f ? 1.f : grip);
+        u = u * u * (3.f - 2.f * u);
+        return tipFrom + (pin - tipFrom) * u;
+    }
 };
 struct Particle { V2 p, v; float life, max; uint8_t kind; };   // kind 0 دم/سائل، 1 شرر، 2 دخان
 struct Bullet { V2 p, v; float life; float dmg = 6; };
@@ -851,6 +862,8 @@ struct World {
         tt.pin = hit + tt.pinNormal * 1.5f;
         tt.pinned = true;
         tt.age = 0;
+        tt.tipFrom = tt.p[Tentacle::N];
+        tt.grip = 0.f;
     }
     // Deterministic fan of surface probes: overlapping legs can search slightly
     // different directions without frame-to-frame random jitter at corners.
@@ -904,6 +917,8 @@ struct World {
             if (tt.pinned) want = clampf(len(tt.pin - rootPos()) / Tentacle::N * 1.04f, full * 0.3f, full);
             if (tt.seg <= 0) tt.seg = full;
             tt.seg += (want - tt.seg) * clampf(14.f * dt, 0.f, 1.f);
+            if (tt.pinned && tt.grip < 1.f) tt.grip = std::min(1.f, tt.grip + dt / Tentacle::GRIP_TIME);
+            const V2 tipFix = tt.pinned ? tt.gripTip() : V2();
             float seg = tt.seg;
             // Each appendage has its own phase and subtle lateral impulse.
             // This avoids six synchronized rods and gives the tips living motion.
@@ -922,7 +937,7 @@ struct World {
             }
             for (int it = 0; it < 8; it++) {
                 tt.p[0] = rootNow;
-                if (tt.pinned) tt.p[Tentacle::N] = tt.q[Tentacle::N] = tt.pin;
+                if (tt.pinned) tt.p[Tentacle::N] = tt.q[Tentacle::N] = tipFix;
                 if (arm) tt.p[Tentacle::N] = tt.q[Tentacle::N] = bodies[held].pos;
                 for (int j = 0; j < Tentacle::N; j++) {
                     V2 d = tt.p[j + 1] - tt.p[j]; float l = len(d); if (l < 1e-4f) continue;

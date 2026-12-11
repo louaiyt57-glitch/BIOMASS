@@ -206,6 +206,7 @@ int main() {
                 chain.p[j] = chain.q[j] = root + (chain.pin - root) * u;
             }
             chain.rootPrev = root;
+            chain.grip = 1.f;   // مرساة مستقرة تمامًا: هذا الاختبار عن ثباتها أثناء حركة الجسم، لا عن انزلاق الإمساك
             w.pos += V2(2.f, 1.f);
             V2 movedRoot = w.rootPos();
             w.stepTentacles(1.f / 60.f);
@@ -1005,6 +1006,38 @@ int main() {
             CHECK(ymin < 336.f + 26.f, "wall->ceiling transition reaches the ceiling (ymin=%.1f)", ymin);
             CHECK(x0 - w.pos.x >= 40.f, "body then travels along the ceiling (%.1f)", x0 - w.pos.x);
         }
+    }
+
+    // ===== إمساك المجس الحر: الطرف ينزلق إلى نقطة التثبيت ولا يقفز =====
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+        w.nT = 4; w.facing = 1.f;
+        w.fill(0, 20, 60, 21, SOLID);                       // الأرض y=320
+        w.fill(16, 5, 17, 20, SOLID);                       // الجدار: وجهه x=256
+        w.pos = V2(200.f, 320.f - 12.f); w.vel = V2();
+        for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        for (int i = 0; i < 60; i++) w.update(1 / 60.f, Input());   // استقرار المجسات ملتفّة قرب الجسم
+        Tentacle& arm = w.t[0];
+        CHECK(!arm.pinned, "free tendril starts unpinned");
+
+        Input in; in.aimOn = true; in.aimIdx = 0; in.aimX = 260.f; in.aimY = 290.f;
+        float maxPop = 0, maxStretch = 0; int pinFrame = -1;
+        V2 prev[Tentacle::N + 1];
+        for (int i = 0; i < 30; i++) {
+            for (int j = 0; j <= Tentacle::N; j++) prev[j] = arm.p[j];
+            w.update(1 / 60.f, in);
+            if (arm.pinned && pinFrame < 0) pinFrame = i;
+            for (int j = 1; j <= Tentacle::N; j++) maxPop = std::max(maxPop, len(arm.p[j] - prev[j]));
+            for (int j = 0; j < Tentacle::N; j++) maxStretch = std::max(maxStretch, len(arm.p[j + 1] - arm.p[j]) / std::max(arm.seg, 1.f));
+        }
+        CHECK(pinFrame >= 0 && arm.pinned, "aimed tendril plants an anchor on the wall");
+        CHECK(arm.grip >= 1.f && len(arm.p[Tentacle::N] - arm.pin) < 0.5f,
+              "tip finishes seated on the pin (dist %.2f)", len(arm.p[Tentacle::N] - arm.pin));
+        CHECK(maxPop < 30.f, "grip approach does not teleport joints (max %.1fpx/frame)", maxPop);
+        CHECK(maxStretch < 1.5f, "links do not over-stretch while gripping (max %.2fx)", maxStretch);
+        CHECK(Tentacle().grip == 1.f, "manually pinned chains default to fully seated");
     }
 
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
