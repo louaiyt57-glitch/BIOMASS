@@ -106,6 +106,12 @@ The latest work focused on tendril support/climbing stability:
 - Regression coverage for wall/floor/ceiling anchor faces, anchor release, root inheritance, and pin stability.
 - Automatic-leg support classification must use the supporting surface normal. A floor support is an anchor whose normal points upward (`pinNormal.y < -0.5`); wall and ceiling anchors must not be miscounted as floor supports. This classification is critical to climbing gravity/support behavior.
 
+Verified follow-up work (Dec 11, 2026; all three headless test suites pass and Linux CI is green on each commit):
+- `28e4dd0` climb stall fix: `autoLegShouldRelease()` now also releases wall/ceiling footholds left behind the vertical climb direction (`ay`), floor anchors exempt. Regression tests drive the real `World::update` for wall-only, ceiling-only, floor-only, support removal, wall jump, ledge crossing and floor->wall->ceiling transitions.
+- `5b71e5a` grip glide: `setPin()` records `tipFrom`/`grip`; the tip eases to the pin over `Tentacle::GRIP_TIME` (0.14s) instead of teleporting (was 93px/frame, 2.12x link stretch; now 16.5px, 1.27x). Hand-pinned chains keep `grip = 1`.
+- `31a2f68` rest length: free tendrils size their segments to the root->target distance (12% slack), removing 140-179deg folds in idle tendrils (now <=75deg).
+- Measured by headless simulation only. No in-game capture, runtime visual review or Android device test has been done for any of this.
+
 Latest known CI before the most recent support-classifier cleanup:
 - Run 130 for commit `ab6fef6889a2e773905e06d6a91d454152ecbac1` completed successfully.
 - The following commit `8c2b4dbde19ad68b9899cd07e31ae2deefab648a` fixes the remaining automatic-leg support count to use `isFloorAnchor()`. Its own CI must be checked before claiming it passed.
