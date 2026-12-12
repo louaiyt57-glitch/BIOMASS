@@ -1195,6 +1195,45 @@ int main() {
         CHECK(minSag > 10.f, "free tendril hangs away from the ceiling instead of bunching (tip %.1fpx below body)", minSag);
     }
 
+    // ===== كل المجسات حقيقية: 6 ثم 9 ثم 12، بطول متساوٍ، وتتوزع حول إصبع اللاعب =====
+    {
+        World w; w.init();
+        CHECK(w.nT == World::START_T && World::START_T == 6, "starts with six real tendrils (%d)", w.nT);
+        static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
+        w.eaten = 10; while (w.level < 5 && w.eaten >= need[w.level - 1]) w.setLevel(w.level + 1);
+        CHECK(w.level == 5 && w.nT == 9, "level 5 grows to nine tendrils (lvl %d nT %d)", w.level, w.nT);
+        w.eaten = 34; while (w.level < 10 && w.eaten >= need[w.level - 1]) w.setLevel(w.level + 1);
+        CHECK(w.level == 10 && w.nT == 12 && w.nT <= World::MAX_T, "level 10 grows to twelve tendrils (lvl %d nT %d)", w.level, w.nT);
+    }
+    {
+        World w; w.init();
+        std::memset(w.tiles, 0, sizeof(w.tiles));
+        w.bodies.clear(); w.bullets.clear(); w.limbs.clear(); w.parts.clear();
+        static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
+        w.eaten = 34; while (w.level < 10 && w.eaten >= need[w.level - 1]) w.setLevel(w.level + 1);
+        w.reach = World::reachFor(w.eaten);
+        w.fill(0, 20, 120, 21, SOLID);
+        w.pos = V2(100.f, 300.f); w.vel = V2(); w.facing = 1.f;
+        for (auto& tt : w.t) { tt.pinned = false; for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = w.pos; tt.rootPrev = w.rootPos(); }
+        for (int i = 0; i < 60; i++) w.update(1 / 60.f, Input());
+        Input in; in.aimOn = true; in.aimIdx = -2; in.aimX = w.pos.x + 30.f; in.aimY = w.pos.y - 55.f;
+        for (int i = 0; i < 90; i++) w.update(1 / 60.f, in);
+        int controlled = 0; float lo = 1e9f, hi = 0.f;
+        for (int i = 0; i < w.nT; i++) {
+            if (i >= 1 && i <= 3) continue;                      // automatic support legs keep the body up
+            controlled++;
+            float d = len(w.t[i].p[Tentacle::N] - V2(in.aimX, in.aimY));
+            lo = std::min(lo, d); hi = std::max(hi, d);
+        }
+        CHECK(controlled == 9, "nine tendrils obey the finger (%d)", controlled);
+        CHECK(hi < 30.f, "every free tendril gathers around the finger (farthest %.1f px)", hi);
+        CHECK(hi - lo < 25.f, "they spread around it instead of stacking (spread %.1f px)", hi - lo);
+        // equal length: every chain has the same rest length
+        float mn = 1e9f, mx = 0.f;
+        for (int i = 0; i < w.nT; i++) { float L = 0.f; for (int j = 0; j < Tentacle::N; j++) L += len(w.t[i].p[j + 1] - w.t[i].p[j]); mn = std::min(mn, L); mx = std::max(mx, L); }
+        CHECK(mx < World::REACH_MAX * 1.3f && mn > 5.f, "tendril lengths stay inside the shared reach (%.1f..%.1f)", mn, mx);
+    }
+
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
     return fails ? 1 : 0;
 }

@@ -21,6 +21,7 @@ struct BlobInput {
     float vx, vy;        // velocity
     float squash;        // landing squash 0..1
     float stepPhase;     // walk phase
+    float growth;        // 0 (start) .. 1 (full reach): grows with food eaten
 };
 
 namespace blob_detail {
@@ -31,7 +32,7 @@ inline float hash(int i, int k) {
 }
 }  // namespace blob_detail
 
-static constexpr int BLOB_MAX = 1400;
+static constexpr int BLOB_MAX = 200;
 
 // Dense cosmetic path along a physics tendril chain: linear sub-samples plus a
 // small travelling wiggle that fades to zero at the tip, so a gripped tip stays
@@ -61,7 +62,8 @@ inline int buildBlob(const BlobInput& in, BlobCircle* out, int cap) {
     auto add = [&](float x, float y, float r, uint8_t l) {
         if (n < cap && r > 0.2f) out[n++] = BlobCircle{x, y, r, l};
     };
-    const float R = in.R;
+    const float g = in.growth < 0.f ? 0.f : (in.growth > 1.f ? 1.f : in.growth);
+    const float R = in.R * (0.55f + 0.30f * g);          // small at first, grows with food
     const float floorY = in.cy + R + 1.f;                 // ground contact
     float run = std::fmin(std::fabs(in.vx) / 60.f, 1.f);
     float sx = 1.05f + in.squash * 0.25f + run * 0.10f;   // low and broad
@@ -91,30 +93,7 @@ inline int buildBlob(const BlobInput& in, BlobCircle* out, int cap) {
         (void)ry;
         add(lobe[i].x, lobe[i].y, lobe[i].r * (i == 0 ? sx * 0.80f : 1.f) + 1.6f, 0);
     }
-    // cosmetic tendrils: many, long, thin, wavy; they sprawl over the floor and
-    // rise around the core like the Carrion reference (not physics)
-    const int F = 22;
-    for (int k = 0; k < F; k++) {
-        float h1 = hash(k + 40, 1), h2 = hash(k + 40, 2), h3 = hash(k + 40, 3);
-        float side = (k & 1) ? 1.f : -1.f;
-        float lift = h1;                                   // 0 = along the floor, 1 = rising
-        float lenF = R * (2.2f + 3.8f * h2);
-        float bx = in.cx + side * R * 0.35f * h3, by = bodyY - R * 0.15f * lift;
-        const int S = 28;
-        float x = bx, y = by;
-        float ang = side > 0 ? -0.25f - 1.2f * lift : -2.9f + 1.2f * lift;   // initial heading
-        float step = lenF / S;
-        for (int s = 0; s <= S; s++) {
-            float f = (float)s / S;
-            ang += std::sin(in.t * (1.1f + h3) + f * (7.f + 6.f * h1) + h2 * 6.28f) * 0.22f
-                 + (side > 0 ? 0.045f : -0.045f) * (lift > 0.5f ? 1.f : 0.f);   // risers curl over
-            x += std::cos(ang) * step - in.vx * 0.004f; y += std::sin(ang) * step;
-            if (y > floorY - 1.2f) { y = floorY - 1.2f; if (ang > 0) ang *= 0.4f; }
-            float r = 1.2f * (1.f - f) + 0.55f;
-            add(x, y, r + 1.0f, 0);
-            add(x, y, r, (s % 6 == 5) ? 1 : 2);
-        }
-    }
+    // No cosmetic tendrils: every visible tendril is a real, controllable physics chain.
     // shade, fill, highlight, pits
     for (int i = 0; i <= L; i++) {
         float rr = lobe[i].r * (i == 0 ? sx * 0.80f : 1.f);

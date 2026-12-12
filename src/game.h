@@ -185,8 +185,10 @@ struct World {
     V2 pos, vel;
     float R = 9, hp = 100, maxHp = 100, reach = 56, facing = 1;
     int level = 1, eaten = 0;
-    Tentacle t[6];
-    int nT = 4;
+    static constexpr int MAX_T = 12;                 // all tendrils are real and player-controllable
+    static constexpr int START_T = 6;
+    Tentacle t[MAX_T];
+    int nT = START_T;
     int held = -1, heldArm = -1, manualIdx = -1;
     bool aimOn = false; V2 aim;
     float cdDash = 0, cdShock = 0, cdRage = 0, rageT = 0;
@@ -296,16 +298,16 @@ struct World {
             if (bodies.size() > n0) bodies.back().room = s.room;
         }
         pos = V2(5 * (float)TILE, 29 * (float)TILE - 20.f); vel = V2();
-        R = 11; hp = maxHp = 100; reach = 64; nT = 4; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
+        R = 11; hp = maxHp = 100; reach = 64; nT = START_T; level = 1; eaten = 0; held = -1; heldArm = -1; manualIdx = -1; aimOn = false; facing = 1;
         unlocked = save.unlockedForms & 7; morph = 0; beamT = hasteT = morphFlash = 0; cdDash = cdShock = cdRage = rageT = 0; noPin = throwLock = hurt = levelFlash = dashT = 0;
         state = 0; shake = 0; time = 0; msgT = 0; bossesDown = 0;
         sfxq.clear(); runRecorded = false; saveDirty = false; shotsFired = 0;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < MAX_T; i++) {
             Tentacle& tt = t[i];
             tt.pinned = false; tt.cd = 0; tt.seg = 0; tt.phase = 0.f;
             // Slightly different physical response per appendage keeps the
             // creature from moving like six copies of the same spring.
-            tt.damping = 0.955f + 0.006f * i;
+            tt.damping = 0.955f + 0.006f * (i % 6);
             tt.stretchLimit = 1.22f + 0.015f * (i % 3);
             tt.bendSmoothing = 0.32f + 0.025f * (i % 4);
             tt.age = 0.f; tt.fade = 1.f;
@@ -492,11 +494,11 @@ struct World {
         emit(SFX_LEVELUP);
         reach = reachFor(eaten); maxHp += 25; hp = maxHp; R = formR();
         levelFlash = 1.5f;
-        int want = lv >= 10 ? 6 : (lv >= 5 ? 5 : 4);
+        int want = lv >= 10 ? MAX_T : (lv >= 5 ? 9 : START_T);
         for (; nT < want; nT++) { t[nT].pinned = false; t[nT].cd = 0; for (int j = 0; j <= Tentacle::N; j++) t[nT].p[j] = t[nT].q[j] = pos; }
         if (lv == 5 || lv == 10) {      // تطور الشكل
             levelFlash = 2.5f; shake = 12; burst(pos, 50, 190, 0, 1.0f); burst(pos, 30, 150, 1, 0.7f);
-            showMsg(lv == 5 ? "EVOLUTION! Form II - a fifth tentacle grows" : "FINAL EVOLUTION! Form III - the apex predator", 3.5f);
+            showMsg(lv == 5 ? "EVOLUTION! Form II - three more tentacles grow" : "FINAL EVOLUTION! Form III - the apex predator", 3.5f);
         }
         else if (lv == 2) showMsg("LEVEL 2! Dash unlocked");
         else if (lv == 3) showMsg("LEVEL 3! Shockwave unlocked");
@@ -577,7 +579,7 @@ struct World {
                     if (!mine || L > armMax || noPin > 0 || !pinStillAttached(tt)) { tt.pinned = false; tt.cd = 0.2f; }
                 }
                 if (mine) {
-                    V2 tg = aim + (in.aimIdx == -2 ? V2(std::cos(i * 2.1f), std::sin(i * 2.1f)) * 9.f : V2());
+                    V2 tg = aim + (in.aimIdx == -2 ? V2(std::cos(i * 2.4f), std::sin(i * 2.4f)) * (9.f + 3.f * (i % 4)) : V2());
                     V2 d = tg - root; float l = len(d);
                     if (l > armMax) { tg = root + d * (armMax / l); l = armMax; }
                     tt.target = tg;
@@ -596,7 +598,7 @@ struct World {
                         }
                     }
                 } else if (!tt.pinned) {
-                    static const float wa[6] = {-2.3f, -0.4f, -1.2f, -2.0f, -0.85f, -1.6f};
+                    static const float wa[MAX_T] = {-2.3f, -0.4f, -1.2f, -2.0f, -0.85f, -1.6f, -2.6f, -0.1f, -1.45f, -1.8f, -0.65f, -2.15f};
                     float a = wa[i] + 0.28f * std::sin(time * 1.7f + i * 1.9f);
                     float dist = reach * (0.72f + 0.1f * std::sin(time * 1.3f + i));
                     tt.target = root + V2(facing * std::cos(a), std::sin(a)) * dist - vel * (0.16f + 0.02f * i) + V2(0, std::min(vel.y, 0.f) * -0.04f);
@@ -616,7 +618,7 @@ struct World {
                 // The deterministic spread prevents legs from flickering between
                 // different wall/ceiling tiles as random offsets change per frame.
                 for (int tr = 0; tr < 5; tr++) {
-                    V2 dir = surfaceProbeDirection(mv, i, nT, tr);
+                    V2 dir = surfaceProbeDirection(mv, i, START_T, tr);
                     V2 hit;
                     if (raycast(pos, dir, legSpan(R, reach), hit) && len(hit - pos) > R + 3) {
                         bool crowd = false;

@@ -47,10 +47,10 @@ int main() {
         ev.spawn(HUMAN, ev.pos.x + 18, 160.f); ev.throwLock = 0;
         Input a; a.grab = true; ev.update(1/60.f, a); run(ev, 0.2f, idle);
         if (ev.held >= 0) { Input e2; e2.eat = true; ev.update(1/60.f, e2); }
-        if (k == 9) CHECK(ev.level == 5 && ev.form() == 1 && ev.nT == 5, "lvl=%d form=%d nT=%d", ev.level, ev.form(), ev.nT);
+        if (k == 9) CHECK(ev.level == 5 && ev.form() == 1 && ev.nT == 9, "lvl=%d form=%d nT=%d", ev.level, ev.form(), ev.nT);
         ev.hp = ev.maxHp;
     }
-    CHECK(ev.level == 10 && ev.form() == 2 && ev.nT == 6, "lvl=%d form=%d nT=%d eaten=%d", ev.level, ev.form(), ev.nT, ev.eaten);
+    CHECK(ev.level == 10 && ev.form() == 2 && ev.nT == 12, "lvl=%d form=%d nT=%d eaten=%d", ev.level, ev.form(), ev.nT, ev.eaten);
     run(ev, 2, idle); CHECK(ev.pos.y < 175 && std::isfinite(ev.pos.x), "evolved stable y=%.1f", ev.pos.y);
     // ===== تحكم يدوي بالمجسات =====
     {
