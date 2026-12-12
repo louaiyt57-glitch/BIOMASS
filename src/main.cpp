@@ -1,6 +1,7 @@
 // BIOMASS - واجهة الرسم واللمس (raylib). الرسم بدقة 480x270 ثم تكبير بكسلي.
 #include "raylib.h"
 #include "game.h"
+#include "body_blob.h"
 #include "ui.h"
 #include "sprites.h"
 #include "sprites_enemies.h"
@@ -456,33 +457,25 @@ static void drawPlayer(float ox, float oy, float t) {
     (void)t;
     bool rage = W.rageT > 0;
     Color fill = rage ? C(255, 50, 120) : C(214, 16, 32), shade = rage ? C(150, 10, 70) : C(120, 6, 18), hi = C(255, 96, 104), line = C(22, 0, 6);
-    // المجسات: حدود سوداء + أحمر + رأس منتفخ بحدقة سوداء مثل الرسم
+    // All tendrils are real physics chains: thin, slightly wavy, dark outline.
+    // The wiggle fades to zero at the tip so a gripped tip never leaves its anchor.
     for (int i = 0; i < (W.morph == 0 ? W.nT : 0); i++) {      // الأشكال المتحوّلة بلا مجسات
         const Tentacle& tt = W.t[i];
-        for (int pass = 0; pass < 3; pass++) for (int j = 0; j < Tentacle::N; j++) {
-            float f = 1.f - (float)j / Tentacle::N;
-            float th = 2.5f + W.R * 0.34f * f + (j > Tentacle::N - 3 ? 1.f : 0.f);
-            Vector2 a = P(tt.p[j], ox, oy), b = P(tt.p[j + 1], ox, oy);
+        float px[Tentacle::N + 1], py[Tentacle::N + 1], qx[3 * Tentacle::N + 2], qy[3 * Tentacle::N + 2], fr[3 * Tentacle::N + 2];
+        for (int j = 0; j <= Tentacle::N; j++) { px[j] = tt.p[j].x; py[j] = tt.p[j].y; }
+        int m = tendrilPath(px, py, Tentacle::N, t, i, qx, qy, fr);
+        for (int pass = 0; pass < 2; pass++) for (int j = 0; j + 1 < m; j++) {
+            float th = 1.0f + 0.9f * (1.f - fr[j]);
+            Vector2 a = P(V2(qx[j], qy[j]), ox, oy), b = P(V2(qx[j + 1], qy[j + 1]), ox, oy);
             if (pass == 0) DrawLineEx(a, b, th + 2.f, line);
-            else if (pass == 1) DrawLineEx(a, b, th, (j % 2) ? shade : fill);
-            else DrawLineEx(Vector2{a.x, a.y - 1}, Vector2{b.x, b.y - 1}, std::max(1.f, th * 0.3f), hi);
+            else {   // dark red at the root, lighter towards the tip
+                float k = fr[j] * fr[j];
+                Color base = ((j / 3) & 1) ? shade : fill;
+                Color col = C((unsigned char)(base.r + (250 - base.r) * k), (unsigned char)(base.g + (80 - base.g) * k), (unsigned char)(base.b + (92 - base.b) * k));
+                DrawLineEx(a, b, th, col);
+            }
         }
-        // Blend the articulated links at every joint so the silhouette reads
-        // as one living tapered appendage rather than a row of separate rods.
-        for (int j = 1; j < Tentacle::N; j++) {
-            float f = 1.f - (float)j / Tentacle::N;
-            float jr = 1.25f + W.R * 0.17f * f;
-            Vector2 joint = P(tt.p[j], ox, oy);
-            DrawCircle((int)joint.x, (int)joint.y, jr + 1.f, line);
-            DrawCircle((int)joint.x, (int)joint.y, jr, (j & 1) ? shade : fill);
-            DrawCircle((int)joint.x - 1, (int)joint.y - 1, std::max(1.f, jr * 0.28f), hi);
-        }
-        Vector2 tip = P(tt.p[Tentacle::N], ox, oy);
-        float tr = 2.5f + W.R * 0.07f;
-        DrawCircle((int)tip.x, (int)tip.y, tr + 1.f, line); DrawCircle((int)tip.x, (int)tip.y, tr, fill);
-        DrawCircle((int)tip.x - 1, (int)tip.y - 1, 1.f, hi);
-        DrawCircle((int)tip.x, (int)tip.y + 1, std::max(1.f, tr * 0.45f), line);
-        if (tt.pinned) DrawCircle((int)tip.x, (int)tip.y + 1, 1.f, C(255, 255, 255));
+        if (tt.pinned) { Vector2 tip = P(tt.p[Tentacle::N], ox, oy); DrawCircle((int)tip.x, (int)tip.y, 1.f, C(255, 255, 255)); }
     }
     // الجسم: الشكل حسب التطور
     int f = W.form();
@@ -537,16 +530,17 @@ static void drawPlayer(float ox, float oy, float t) {
         }
         return;
     }
-    DrawTexturePro(gSpr[f], src, dst, Vector2{dw * 0.5f, dh}, tilt * 57.2958f, tint);
-    // Draw the sockets after the body sprite so each appendage visibly grows
-    // out of the biomass instead of disappearing beneath the sprite edge.
-    if (W.morph == 0) for (int i = 0; i < W.nT; i++) {
-        Vector2 socket = P(W.t[i].p[0], ox, oy);
-        float socketR = 2.8f + W.R * 0.23f;
-        DrawCircle((int)socket.x, (int)socket.y, socketR + 1.5f, line);
-        DrawCircle((int)socket.x, (int)socket.y, socketR, shade);
-        DrawCircle((int)socket.x - 1, (int)socket.y - 1, socketR * 0.55f, fill);
-        DrawCircle((int)socket.x - 1, (int)socket.y - 2, std::max(1.f, socketR * 0.2f), hi);
+    (void)src; (void)dst; (void)tilt; (void)dw; (void)dh; (void)tint; (void)f;
+    {   // the base form is a procedural crimson mass, small at first and growing with food
+        BlobInput bi{W.pos.x, W.pos.y, W.R, t, (float)W.facing, W.vel.x, W.vel.y, W.landSquash, W.stepPhase,
+                     (W.reach - World::REACH_BASE) / (World::REACH_MAX - World::REACH_BASE)};
+        BlobCircle bc[BLOB_MAX]; int n = buildBlob(bi, bc, BLOB_MAX);
+        Color pal[5] = {line, shade, fill, hi, C(70, 0, 10)};
+        if (W.hurt > 0) { pal[2] = C(255, 120, 120); }
+        for (int layer = 0; layer < 5; layer++) for (int k = 0; k < n; k++) if (bc[k].layer == layer) {
+            Vector2 q = P(V2(bc[k].x, bc[k].y), ox, oy);
+            DrawCircle((int)std::floor(q.x + 0.5f), (int)std::floor(q.y + 0.5f), bc[k].r, pal[layer]);
+        }
     }
 }
 

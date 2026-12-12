@@ -598,10 +598,11 @@ struct World {
                         }
                     }
                 } else if (!tt.pinned) {
-                    static const float wa[MAX_T] = {-2.3f, -0.4f, -1.2f, -2.0f, -0.85f, -1.6f, -2.6f, -0.1f, -1.45f, -1.8f, -0.65f, -2.15f};
+                    static const float wa[MAX_T] = {-2.3f, -0.4f, -1.2f, -2.0f, -0.55f, -1.6f, -0.1f, 0.25f, -1.0f, -1.8f, 0.05f, -0.8f};
                     float a = wa[i] + 0.28f * std::sin(time * 1.7f + i * 1.9f);
-                    float dist = reach * (0.72f + 0.1f * std::sin(time * 1.3f + i));
-                    tt.target = root + V2(facing * std::cos(a), std::sin(a)) * dist - vel * (0.16f + 0.02f * i) + V2(0, std::min(vel.y, 0.f) * -0.04f);
+                    float dist = reach * (0.62f + 0.12f * std::sin(time * 1.3f + i) + 0.04f * (i % 4));
+                    const float side = (i >= 4 && (i & 1)) ? -1.f : 1.f;   // extra tendrils sprawl to both sides
+                    tt.target = root + V2(facing * side * std::cos(a), std::sin(a)) * dist - vel * (0.16f + 0.02f * i) + V2(0, std::min(vel.y, 0.f) * -0.04f);
                     if (atkT > 0) { float pr = 1.f - atkT / 0.2f; float an = std::atan2(atkDir.y, atkDir.x) + (pr - 0.5f) * 1.7f * ((i & 1) ? 1.f : -1.f); tt.target = root + V2(std::cos(an), std::sin(an)) * (reach * 0.95f); }
                     { V2 dd = tt.target - root; float l2 = len(dd), mx = reach * 0.97f; if (l2 > mx) tt.target = root + dd * (mx / l2); }
                 }
