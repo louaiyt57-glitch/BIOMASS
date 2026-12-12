@@ -312,7 +312,7 @@ struct World {
             tt.bendSmoothing = 0.32f + 0.025f * (i % 4);
             tt.age = 0.f; tt.fade = 1.f;
             tt.pin = pos; tt.pinNormal = V2(0, -1); tt.target = pos;
-            tt.rootPrev = rootPos();
+            tt.rootPrev = rootFor(i);
             for (int j = 0; j <= Tentacle::N; j++) tt.p[j] = tt.q[j] = pos;
         }
         showMsg("ESCAPE! Fight through the lab - go deeper, find the exit", 4.5f);
@@ -565,9 +565,9 @@ struct World {
         mv = norm(mv);
         manualIdx = (in.aimOn && in.aimIdx >= 0 && in.aimIdx < nT) ? in.aimIdx : -1;
         aimOn = in.aimOn; aim = V2(in.aimX, in.aimY);
-        V2 root = rootPos();
         for (int i = 0; i < nT; i++) {
             Tentacle& tt = t[i];
+            const V2 root = rootFor(i);
             tt.cd = std::max(0.f, tt.cd - dt);
             if (isHeldArm(i)) { tt.pinned = false; continue; }
             if (!isAutoLeg(i)) {
@@ -816,6 +816,14 @@ struct World {
         if (imp > 330) { hp -= (imp - 330) * 0.05f * takeMul(); hurt = 0.2f; emit(SFX_HURT); }
     }
     V2 rootPos() const { return pos + V2(-facing * R * 0.3f, -R * 0.45f); }
+    // Each tendril grows from its own point on the rim of the core instead of
+    // one shared root: slots are fixed around the upper arc so they never jump.
+    V2 rootFor(int i) const {
+        if (i >= 1 && i <= 3) return pos + V2((float)(i - 2) * R * 0.22f - facing * R * 0.1f, -R * 0.45f);   // support legs keep the old height
+        static const float A[MAX_T] = {-2.26f, 0.f, 0.f, 0.f, -0.98f, -1.88f, -2.92f, -0.2f, -1.54f, -0.5f, -2.11f, -0.76f};
+        const float a = A[i < 0 ? 0 : (i >= MAX_T ? MAX_T - 1 : i)];
+        return pos + V2(std::cos(a) * R * 0.85f, -R * 0.27f + std::sin(a) * R * 0.26f);
+    }
     int form() const { return level >= 10 ? 2 : (level >= 5 ? 1 : 0); }
     void validateHeld() {
         if (held < 0) return;
@@ -929,7 +937,7 @@ struct World {
     void stepTentacles(float dt) {
         for (int i = 0; i < nT; i++) {
             Tentacle& tt = t[i];
-            V2 rootNow = rootPos();
+            V2 rootNow = rootFor(i);
             carryTentacleRoot(tt, rootNow);
             float full = reach / Tentacle::N * 1.12f;
             bool arm = isHeldArm(i), leg = isAutoLeg(i);
@@ -959,8 +967,8 @@ struct World {
                     }
                 }
             }
-            if (arm) want = clampf(len(bodies[held].pos - rootPos()) / Tentacle::N * 1.05f, full * 0.3f, full);
-            if (tt.pinned) want = clampf(len(tt.pin - rootPos()) / Tentacle::N * 1.04f, full * 0.3f, full);
+            if (arm) want = clampf(len(bodies[held].pos - rootNow) / Tentacle::N * 1.05f, full * 0.3f, full);
+            if (tt.pinned) want = clampf(len(tt.pin - rootNow) / Tentacle::N * 1.04f, full * 0.3f, full);
             // A free tendril resting nearer than its full length must shorten to
             // its target distance (with a little slack for a curve). Keeping the
             // full length leaves ~25px of slack that buckles into 140-179deg folds.
@@ -973,7 +981,7 @@ struct World {
             // Each appendage has its own phase and subtle lateral impulse.
             // This avoids six synchronized rods and gives the tips living motion.
             tt.phase += dt * (1.65f + 0.13f * i);
-            V2 axis = norm((tt.pinned ? tt.pin : tt.target) - rootPos());
+            V2 axis = norm((tt.pinned ? tt.pin : tt.target) - rootNow);
             V2 side(-axis.y, axis.x);
             // فيرليه
             for (int j = 1; j <= Tentacle::N; j++) {

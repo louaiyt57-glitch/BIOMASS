@@ -66,9 +66,9 @@ inline int buildBlob(const BlobInput& in, BlobCircle* out, int cap) {
     const float R = in.R * (0.55f + 0.30f * g);          // small at first, grows with food
     const float floorY = in.cy + R + 1.f;                 // ground contact
     float run = std::fmin(std::fabs(in.vx) / 60.f, 1.f);
-    float sx = 1.30f + in.squash * 0.25f + run * 0.10f;   // low and broad
+    float sx = 1.38f + in.squash * 0.25f + run * 0.10f;   // low and broad
     float sy = 0.70f - in.squash * 0.18f + std::fmin(std::fmax(-in.vy / 700.f, 0.f), 0.2f);
-    const int L = 15;                                     // lobes
+    const int L = 19;                                     // lobes
     struct Lobe { float x, y, r; } lobe[L + 1];
     // central mass
     float bodyY = in.cy + R * 0.28f;
@@ -78,8 +78,8 @@ inline int buildBlob(const BlobInput& in, BlobCircle* out, int cap) {
         float a = (i - 1) * 6.2831853f / L + (h1 - 0.5f) * 0.7f;
         float breathe = 1.f + 0.10f * std::sin(in.t * (1.6f + h2 * 1.2f) + h3 * 6.28f)
                       + 0.06f * std::sin(in.stepPhase * 3.14159f * 2.f + h1 * 6.28f) * run;
-        float d = R * (0.32f + 0.55f * h2) * breathe;
-        float r = R * (0.22f + 0.28f * h3) * (0.5f + 0.5f * breathe);
+        float d = R * (0.40f + 0.70f * h2) * breathe;
+        float r = R * (0.16f + 0.30f * h3) * (0.5f + 0.5f * breathe);
         float lx = in.cx + std::cos(a) * d * sx;
         float ly = bodyY + std::sin(a) * d * sy;
         // lean with velocity: upper lobes lag behind

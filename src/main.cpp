@@ -535,6 +535,7 @@ static void drawPlayer(float ox, float oy, float t) {
         BlobInput bi{W.pos.x, W.pos.y, W.R, t, (float)W.facing, W.vel.x, W.vel.y, W.landSquash, W.stepPhase,
                      (W.reach - World::REACH_BASE) / (World::REACH_MAX - World::REACH_BASE)};
         BlobCircle bc[BLOB_MAX]; int n = buildBlob(bi, bc, BLOB_MAX);
+        for (int i = 0; i < W.nT; i++) { V2 r = W.rootFor(i); if (n + 2 <= BLOB_MAX) { bc[n++] = BlobCircle{r.x, r.y, 3.4f, 0}; bc[n++] = BlobCircle{r.x, r.y, 2.4f, 1}; } }   // visible root bulge: each tendril grows out of the core
         Color pal[5] = {line, shade, fill, hi, C(70, 0, 10)};
         if (W.hurt > 0) { pal[2] = C(255, 120, 120); }
         for (int layer = 0; layer < 5; layer++) for (int k = 0; k < n; k++) if (bc[k].layer == layer) {

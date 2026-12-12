@@ -161,7 +161,7 @@ int main() {
             chain.p[j] = chain.q[j] = oldRoot + V2(34.f * u, 0.f);
         }
         w.pos += V2(7.f, 5.f);
-        V2 movedRoot = w.rootPos();
+        V2 movedRoot = w.rootFor(0);
         w.stepTentacles(1.f / 60.f);
         CHECK(len(chain.p[0] - movedRoot) < 0.001f,
               "tentacle root follows body after translation");
@@ -174,7 +174,7 @@ int main() {
         chain.pinned = false;
         chain.target = movedRoot + V2(48.f, -12.f);
         w.pos += V2(3.f, 2.f);
-        V2 releasedRoot = w.rootPos();
+        V2 releasedRoot = w.rootFor(0);
         w.stepTentacles(1.f / 60.f);
         CHECK(len(chain.rootPrev - releasedRoot) < 0.001f &&
               len(chain.p[0] - releasedRoot) < 0.001f,
@@ -208,7 +208,7 @@ int main() {
             chain.rootPrev = root;
             chain.grip = 1.f;   // مرساة مستقرة تمامًا: هذا الاختبار عن ثباتها أثناء حركة الجسم، لا عن انزلاق الإمساك
             w.pos += V2(2.f, 1.f);
-            V2 movedRoot = w.rootPos();
+            V2 movedRoot = w.rootFor(0);
             w.stepTentacles(1.f / 60.f);
             CHECK(len(chain.p[0] - movedRoot) < 0.001f &&
                   len(chain.p[Tentacle::N] - chain.pin) < 0.001f,
@@ -1232,6 +1232,23 @@ int main() {
         float mn = 1e9f, mx = 0.f;
         for (int i = 0; i < w.nT; i++) { float L = 0.f; for (int j = 0; j < Tentacle::N; j++) L += len(w.t[i].p[j + 1] - w.t[i].p[j]); mn = std::min(mn, L); mx = std::max(mx, L); }
         CHECK(mx < World::REACH_MAX * 1.3f && mn > 5.f, "tendril lengths stay inside the shared reach (%.1f..%.1f)", mn, mx);
+    }
+
+    // ===== كل مجس له جذره الخاص على حافة النواة، لا جذر واحد مشترك =====
+    {
+        World w; w.init();
+        static const int need[] = {2, 4, 7, 10, 14, 18, 23, 28, 34};
+        w.eaten = 34; while (w.level < 10 && w.eaten >= need[w.level - 1]) w.setLevel(w.level + 1);
+        float minSep = 1e9f, maxDist = 0.f;
+        for (int i = 0; i < w.nT; i++) {
+            maxDist = std::max(maxDist, len(w.rootFor(i) - w.pos));
+            for (int k = i + 1; k < w.nT; k++) minSep = std::min(minSep, len(w.rootFor(i) - w.rootFor(k)));
+        }
+        CHECK(minSep > 1.2f, "every tendril has its own root (closest pair %.2f px apart)", minSep);
+        CHECK(maxDist <= w.R * 0.95f, "roots sit on the core, not floating away (%.1f px, R %.1f)", maxDist, w.R);
+        for (int i = 0; i < 60; i++) w.update(1 / 60.f, Input());
+        int attached = 0; for (int i = 0; i < w.nT; i++) if (len(w.t[i].p[0] - w.rootFor(i)) < 0.5f) attached++;
+        CHECK(attached == w.nT, "chain roots follow their own slot (%d of %d)", attached, w.nT);
     }
 
     printf("\n%s\n", fails ? "FAILED" : "ALL PASSED");
